@@ -20,44 +20,19 @@ const STORAGE_KEY = "scanlog_v3";
 function loadData() { try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}"); } catch { return {}; } }
 function saveData(d) { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(d)); } catch {} }
 
-async function analyzeImage(base64) {
-  const res = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      model: "claude-sonnet-4-20250514",
-      max_tokens: 600,
-      messages: [{
-        role: "user",
-        content: [
-          { type: "image", source: { type: "base64", media_type: "image/jpeg", data: base64 } },
-          { type: "text", text: "Identify this item. Reply in EXACTLY this format:\nNAME: [1-5 word name]\nDESCRIPTION: [2-3 sentences about what it is and its purpose]" }
-        ]
-      }]
-    })
-  });
-  const json = await res.json();
-  const text = json.content?.map(b => b.text || "").join("") || "";
-  const name = (text.match(/NAME:\s*(.+)/) || [])[1]?.trim() || "Unknown Item";
-  const description = (text.match(/DESCRIPTION:\s*([\s\S]+)/) || [])[1]?.trim() || "No description.";
-  return { name, description };
-}
-
-// ─── Camera Screen (separate component so video mounts correctly) ───
-function CameraScreen({ fileName, savedCount, analyzing, onCapture, onBack }) {
+// ─── Camera Screen ───
+function CameraScreen({ fileName, savedCount, onCapture, onBack }) {
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
   const streamRef = useRef(null);
-  const [status, setStatus] = useState("starting"); // starting | ready | error
+  const [status, setStatus] = useState("starting");
   const [errorMsg, setErrorMsg] = useState("");
   const [flash, setFlash] = useState(false);
 
   useEffect(() => {
     let alive = true;
-
     (async () => {
       try {
-        // Request camera — prefer rear, fall back to any
         let stream;
         try {
           stream = await navigator.mediaDevices.getUserMedia({
@@ -66,31 +41,25 @@ function CameraScreen({ fileName, savedCount, analyzing, onCapture, onBack }) {
         } catch {
           stream = await navigator.mediaDevices.getUserMedia({ video: true });
         }
-
         if (!alive) { stream.getTracks().forEach(t => t.stop()); return; }
         streamRef.current = stream;
-
         const video = videoRef.current;
         if (video) {
           video.srcObject = stream;
           video.onloadedmetadata = () => {
-            video.play().then(() => { if (alive) setStatus("ready"); }).catch(() => {
-              if (alive) setStatus("ready"); // still try
-            });
+            video.play().then(() => { if (alive) setStatus("ready"); }).catch(() => { if (alive) setStatus("ready"); });
           };
-          // Fallback if onloadedmetadata never fires
           setTimeout(() => { if (alive && status !== "ready") setStatus("ready"); }, 3000);
         }
       } catch (e) {
         if (!alive) return;
         const msg = e.name === "NotAllowedError"
-          ? "Camera permission was denied.\n\nPlease tap your browser's address bar, allow camera access, then come back."
+          ? "Camera permission was denied.\n\nPlease allow camera access in your browser settings, then come back."
           : "Could not open the camera. Make sure no other app is using it.";
         setErrorMsg(msg);
         setStatus("error");
       }
     })();
-
     return () => {
       alive = false;
       streamRef.current?.getTracks().forEach(t => t.stop());
@@ -99,7 +68,7 @@ function CameraScreen({ fileName, savedCount, analyzing, onCapture, onBack }) {
   }, []); // eslint-disable-line
 
   const shoot = () => {
-    if (status !== "ready" || analyzing) return;
+    if (status !== "ready") return;
     const video = videoRef.current;
     const canvas = canvasRef.current;
     if (!video || !canvas) return;
@@ -108,8 +77,7 @@ function CameraScreen({ fileName, savedCount, analyzing, onCapture, onBack }) {
     canvas.getContext("2d").drawImage(video, 0, 0);
     setFlash(true);
     setTimeout(() => setFlash(false), 160);
-    const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
-    onCapture(dataUrl);
+    onCapture(canvas.toDataURL("image/jpeg", 0.85));
   };
 
   const S = camStyles;
@@ -117,11 +85,8 @@ function CameraScreen({ fileName, savedCount, analyzing, onCapture, onBack }) {
     <div style={S.root}>
       <canvas ref={canvasRef} style={{ display: "none" }} />
       {flash && <div style={S.flash} />}
-
-      {/* Video — always mounted so ref is always valid */}
       <video ref={videoRef} autoPlay playsInline muted style={S.video} />
 
-      {/* Starting overlay */}
       {status === "starting" && (
         <div style={S.overlay}>
           <div style={S.spinner} />
@@ -129,7 +94,6 @@ function CameraScreen({ fileName, savedCount, analyzing, onCapture, onBack }) {
         </div>
       )}
 
-      {/* Error overlay */}
       {status === "error" && (
         <div style={S.overlay}>
           <div style={{ fontSize: 52, marginBottom: 16 }}>📷</div>
@@ -138,34 +102,20 @@ function CameraScreen({ fileName, savedCount, analyzing, onCapture, onBack }) {
         </div>
       )}
 
-      {/* Analyzing overlay */}
-      {analyzing && (
-        <div style={S.overlay}>
-          <div style={S.spinner} />
-          <p style={{ color: "#e8b84b", fontSize: 16, fontWeight: 700, letterSpacing: 2, marginTop: 16 }}>ANALYZING…</p>
-          <p style={{ color: "#888", fontSize: 12, marginTop: 6 }}>AI is reading the image</p>
-        </div>
-      )}
-
-      {/* Top HUD */}
       <div style={S.topHud}>
         <button className="tap" onClick={onBack} style={S.backBtn}>← Back</button>
         <span style={S.fileLabel} title={fileName}>{fileName}</span>
         <span style={S.badge}>{savedCount} saved</span>
       </div>
 
-      {/* Corner guides */}
-      {status === "ready" && !analyzing && (
+      {status === "ready" && (
         <div style={{ position: "absolute", inset: 0, pointerEvents: "none", display: "flex", alignItems: "center", justifyContent: "center" }}>
           <div style={{ position: "relative", width: 180, height: 180 }}>
             {["tl", "tr", "bl", "br"].map(c => (
               <div key={c} style={{
-                position: "absolute",
-                width: 28, height: 28,
-                top: c.startsWith("t") ? 0 : "auto",
-                bottom: c.startsWith("b") ? 0 : "auto",
-                left: c.endsWith("l") ? 0 : "auto",
-                right: c.endsWith("r") ? 0 : "auto",
+                position: "absolute", width: 28, height: 28,
+                top: c.startsWith("t") ? 0 : "auto", bottom: c.startsWith("b") ? 0 : "auto",
+                left: c.endsWith("l") ? 0 : "auto", right: c.endsWith("r") ? 0 : "auto",
                 borderTop: c.startsWith("t") ? "3px solid #e8b84b" : "none",
                 borderBottom: c.startsWith("b") ? "3px solid #e8b84b" : "none",
                 borderLeft: c.endsWith("l") ? "3px solid #e8b84b" : "none",
@@ -176,20 +126,15 @@ function CameraScreen({ fileName, savedCount, analyzing, onCapture, onBack }) {
         </div>
       )}
 
-      {/* Shutter */}
       <div style={S.shutterBar}>
         <p style={{ color: "rgba(255,255,255,0.4)", fontSize: 11, letterSpacing: 2, marginBottom: 14, textTransform: "uppercase" }}>
-          {status === "ready" && !analyzing ? "Tap to capture" : ""}
+          {status === "ready" ? "Tap to capture" : ""}
         </p>
         <button
           className="shutter"
           onClick={shoot}
-          disabled={status !== "ready" || analyzing}
-          style={{
-            ...S.shutterBtn,
-            opacity: status === "ready" && !analyzing ? 1 : 0.3,
-            cursor: status === "ready" && !analyzing ? "pointer" : "default",
-          }}
+          disabled={status !== "ready"}
+          style={{ ...S.shutterBtn, opacity: status === "ready" ? 1 : 0.3, cursor: status === "ready" ? "pointer" : "default" }}
         >
           <div style={S.shutterInner} />
         </button>
@@ -223,7 +168,6 @@ export default function App() {
   const [activeItemId, setActiveItemId] = useState(null);
   const [newFileName, setNewFileName] = useState("");
   const [showNew, setShowNew] = useState(false);
-  const [analyzing, setAnalyzing] = useState(false);
 
   useEffect(() => { saveData(data); }, [data]);
 
@@ -238,17 +182,19 @@ export default function App() {
     setActiveFile(name); setScreen("file");
   };
 
-  const handleCapture = async (dataUrl) => {
-    setAnalyzing(true);
-    try {
-      const { name, description } = await analyzeImage(dataUrl.split(",")[1]);
-      mut(d => {
-        if (!d[activeFile]) d[activeFile] = { items: [] };
-        const items = d[activeFile].items;
-        items.push({ id: Date.now(), number: items.length + 1, name, description, image: dataUrl, timestamp: new Date().toLocaleString() });
-      });
-    } catch { alert("Analysis failed. Check your internet connection."); }
-    setAnalyzing(false);
+  const handleCapture = (dataUrl) => {
+    mut(d => {
+      if (!d[activeFile]) d[activeFile] = { items: [] };
+      const items = d[activeFile].items;
+      items.push({ id: Date.now(), number: items.length + 1, image: dataUrl, timestamp: new Date().toLocaleString() });
+    });
+  };
+
+  const downloadPhoto = (item) => {
+    const a = document.createElement("a");
+    a.href = item.image;
+    a.download = `photo-${item.number}-${Date.now()}.jpg`;
+    a.click();
   };
 
   // Camera screen
@@ -257,7 +203,6 @@ export default function App() {
       <CameraScreen
         fileName={activeFile}
         savedCount={data[activeFile]?.items.length || 0}
-        analyzing={analyzing}
         onCapture={handleCapture}
         onBack={() => setScreen("file")}
       />
@@ -272,49 +217,40 @@ export default function App() {
       <div style={pg.root}>
         <div style={pg.bar}>
           <button className="tap" onClick={() => { setActiveItemId(null); setScreen("file"); }} style={pg.barBack}>← Back</button>
-          <span style={pg.barTitle}>Item #{item.number}</span>
-          <span style={{ width: 60 }} />
+          <span style={pg.barTitle}>Photo #{item.number}</span>
+          <button className="tap" onClick={() => downloadPhoto(item)} style={pg.dlBtn}>↓ Save</button>
         </div>
-        <img src={item.image} alt={item.name} style={{ width: "100%", maxHeight: 300, objectFit: "cover", display: "block" }} />
-        <div style={{ padding: "20px 18px 40px" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}>
-            <span style={pg.numBadge}>#{item.number}</span>
-            <span style={{ color: "#555", fontSize: 11, letterSpacing: 1 }}>{item.timestamp}</span>
-          </div>
-          <h2 style={{ fontSize: 24, fontWeight: 700, color: "#f0ede8", marginBottom: 16, fontFamily: "Georgia, serif" }}>{item.name}</h2>
-          <div style={pg.descBox}>
-            <p style={pg.descText}>{item.description}</p>
-          </div>
+        <img src={item.image} alt={`Photo ${item.number}`} style={{ width: "100%", flex: 1, objectFit: "contain", display: "block", background: "#000" }} />
+        <div style={{ padding: "14px 18px", borderTop: "1px solid #1a1a1a" }}>
+          <p style={{ fontSize: 12, color: "#555", letterSpacing: 1 }}>{item.timestamp}</p>
         </div>
       </div>
     );
   }
 
-  // File view
+  // Album view
   if (screen === "file" && activeFile) {
     const fd = data[activeFile] || { items: [] };
     return (
       <div style={pg.root}>
         <div style={pg.bar}>
-          <button className="tap" onClick={() => setScreen("home")} style={pg.barBack}>← Files</button>
+          <button className="tap" onClick={() => setScreen("home")} style={pg.barBack}>← Albums</button>
           <span style={{ ...pg.barTitle, maxWidth: 160 }}>{activeFile}</span>
-          <button className="tap" onClick={() => setScreen("camera")} style={pg.scanBtn}>📷 Scan</button>
+          <button className="tap" onClick={() => setScreen("camera")} style={pg.scanBtn}>📷</button>
         </div>
         <div style={{ padding: "10px 16px", borderBottom: "1px solid #1a1a1a" }}>
-          <span style={{ fontSize: 11, color: "#555", letterSpacing: 3, textTransform: "uppercase" }}>{fd.items.length} item{fd.items.length !== 1 ? "s" : ""}</span>
+          <span style={{ fontSize: 11, color: "#555", letterSpacing: 3, textTransform: "uppercase" }}>{fd.items.length} photo{fd.items.length !== 1 ? "s" : ""}</span>
         </div>
         {fd.items.length === 0 ? (
           <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 40, gap: 16, animation: "fadeUp 0.3s ease" }}>
-            <span style={{ fontSize: 56 }}>📦</span>
-            <p style={{ color: "#555", textAlign: "center", lineHeight: 1.8, fontSize: 14 }}>No items yet.<br />Tap <b style={{ color: "#e8b84b" }}>📷 Scan</b> to get started.</p>
+            <span style={{ fontSize: 56 }}>📷</span>
+            <p style={{ color: "#555", textAlign: "center", lineHeight: 1.8, fontSize: 14 }}>No photos yet.<br />Tap <b style={{ color: "#e8b84b" }}>📷</b> to take one.</p>
           </div>
         ) : (
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, padding: 12 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 2, padding: 2 }}>
             {fd.items.map(item => (
-              <div key={item.id} className="tap" onClick={() => { setActiveItemId(item.id); setScreen("item"); }} style={{ background: "#1a1a1e", border: "1px solid #222", borderRadius: 12, overflow: "hidden", cursor: "pointer", animation: "fadeUp 0.25s ease", position: "relative" }}>
-                <img src={item.image} alt={item.name} style={{ width: "100%", aspectRatio: "1", objectFit: "cover" }} />
-                <span style={{ position: "absolute", top: 8, left: 8, background: "#e8b84b", color: "#000", fontSize: 10, fontWeight: 900, padding: "2px 7px", borderRadius: 4, letterSpacing: 1 }}>#{item.number}</span>
-                <p style={{ padding: "10px 10px 12px", fontSize: 12, fontWeight: 700, color: "#f0ede8", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{item.name}</p>
+              <div key={item.id} className="tap" onClick={() => { setActiveItemId(item.id); setScreen("item"); }} style={{ aspectRatio: "1", overflow: "hidden", cursor: "pointer", position: "relative" }}>
+                <img src={item.image} alt={`Photo ${item.number}`} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
               </div>
             ))}
           </div>
@@ -328,20 +264,20 @@ export default function App() {
     <div style={pg.root}>
       <div style={{ padding: "44px 22px 24px", borderBottom: "1px solid #1a1a1a" }}>
         <h1 style={{ fontSize: 38, fontWeight: 900, letterSpacing: 6, fontFamily: "Georgia, serif" }}>
-          SCAN<span style={{ color: "#e8b84b" }}>LOG</span>
+          PHOTO<span style={{ color: "#e8b84b" }}>LOG</span>
         </h1>
-        <p style={{ fontSize: 10, letterSpacing: 4, color: "#444", marginTop: 8, textTransform: "uppercase" }}>Photograph · Identify · Organize</p>
+        <p style={{ fontSize: 10, letterSpacing: 4, color: "#444", marginTop: 8, textTransform: "uppercase" }}>Capture · Organize · Save</p>
       </div>
 
       <div style={{ flex: 1, padding: "22px 18px" }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
-          <span style={{ fontSize: 10, letterSpacing: 3, color: "#555", textTransform: "uppercase" }}>Your Files</span>
-          <button className="tap" onClick={() => setShowNew(v => !v)} style={{ background: "#e8b84b", color: "#000", border: "none", borderRadius: 7, padding: "8px 15px", fontSize: 12, fontWeight: 800, cursor: "pointer" }}>+ New File</button>
+          <span style={{ fontSize: 10, letterSpacing: 3, color: "#555", textTransform: "uppercase" }}>Albums</span>
+          <button className="tap" onClick={() => setShowNew(v => !v)} style={{ background: "#e8b84b", color: "#000", border: "none", borderRadius: 7, padding: "8px 15px", fontSize: 12, fontWeight: 800, cursor: "pointer" }}>+ New Album</button>
         </div>
 
         {showNew && (
           <div style={{ display: "flex", gap: 8, marginBottom: 14, animation: "fadeUp 0.2s ease" }}>
-            <input autoFocus value={newFileName} onChange={e => setNewFileName(e.target.value)} onKeyDown={e => e.key === "Enter" && createFile()} placeholder="File name…"
+            <input autoFocus value={newFileName} onChange={e => setNewFileName(e.target.value)} onKeyDown={e => e.key === "Enter" && createFile()} placeholder="Album name…"
               style={{ flex: 1, background: "#1a1a1e", border: "1px solid #333", borderRadius: 8, color: "#f0ede8", padding: "11px 13px", fontSize: 14, outline: "none" }} />
             <button className="tap" onClick={createFile} style={{ background: "#e8b84b", color: "#000", border: "none", borderRadius: 8, padding: "11px 15px", fontWeight: 800, fontSize: 13, cursor: "pointer" }}>Go</button>
             <button className="tap" onClick={() => { setShowNew(false); setNewFileName(""); }} style={{ background: "transparent", border: "1px solid #2a2a2e", color: "#666", borderRadius: 8, padding: "11px 12px", cursor: "pointer", fontSize: 14 }}>✕</button>
@@ -351,19 +287,22 @@ export default function App() {
         {Object.keys(data).length === 0 ? (
           <div style={{ textAlign: "center", padding: "60px 16px", animation: "fadeUp 0.3s ease" }}>
             <div style={{ fontSize: 52, marginBottom: 16 }}>🗂️</div>
-            <p style={{ color: "#555", fontSize: 14, lineHeight: 1.9 }}>No files yet.<br />Create a file to start scanning items.</p>
+            <p style={{ color: "#555", fontSize: 14, lineHeight: 1.9 }}>No albums yet.<br />Create one to start taking photos.</p>
           </div>
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             {Object.entries(data).map(([name, fd]) => (
-              <div key={name} className="tap" onClick={() => { setActiveFile(name); setScreen("file"); }} style={{ background: "#1a1a1e", border: "1px solid #222", borderRadius: 12, padding: "15px 15px", display: "flex", alignItems: "center", gap: 12, cursor: "pointer", animation: "fadeUp 0.25s ease" }}>
-                <span style={{ fontSize: 22 }}>📁</span>
-                <div style={{ flex: 1, minWidth: 0 }}>
+              <div key={name} className="tap" onClick={() => { setActiveFile(name); setScreen("file"); }} style={{ background: "#1a1a1e", border: "1px solid #222", borderRadius: 12, overflow: "hidden", cursor: "pointer", animation: "fadeUp 0.25s ease", display: "flex", alignItems: "center" }}>
+                {fd.items.length > 0
+                  ? <img src={fd.items[fd.items.length - 1].image} alt="" style={{ width: 64, height: 64, objectFit: "cover", flexShrink: 0 }} />
+                  : <div style={{ width: 64, height: 64, background: "#111", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, fontSize: 24 }}>📷</div>
+                }
+                <div style={{ flex: 1, minWidth: 0, padding: "0 14px" }}>
                   <p style={{ fontSize: 15, fontWeight: 700, color: "#f0ede8", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{name}</p>
-                  <p style={{ fontSize: 11, color: "#555", marginTop: 3, letterSpacing: 1 }}>{fd.items.length} item{fd.items.length !== 1 ? "s" : ""}</p>
+                  <p style={{ fontSize: 11, color: "#555", marginTop: 3, letterSpacing: 1 }}>{fd.items.length} photo{fd.items.length !== 1 ? "s" : ""}</p>
                 </div>
-                <button className="tap" onClick={e => { e.stopPropagation(); if (confirm(`Delete "${name}"?`)) { mut(d => { delete d[name]; }); } }} style={{ background: "transparent", border: "none", color: "#444", fontSize: 17, cursor: "pointer", padding: 4 }}>🗑</button>
-                <span style={{ color: "#333", fontSize: 22 }}>›</span>
+                <button className="tap" onClick={e => { e.stopPropagation(); if (confirm(`Delete "${name}"?`)) { mut(d => { delete d[name]; }); } }} style={{ background: "transparent", border: "none", color: "#444", fontSize: 17, cursor: "pointer", padding: "0 8px" }}>🗑</button>
+                <span style={{ color: "#333", fontSize: 22, paddingRight: 14 }}>›</span>
               </div>
             ))}
           </div>
@@ -378,8 +317,6 @@ const pg = {
   bar: { display: "flex", alignItems: "center", justifyContent: "space-between", padding: "15px 16px", borderBottom: "1px solid #1a1a1a", background: "#0d0d0f", position: "sticky", top: 0, zIndex: 10 },
   barBack: { background: "transparent", border: "none", color: "#e8b84b", fontSize: 14, cursor: "pointer", minWidth: 60 },
   barTitle: { fontSize: 12, letterSpacing: 2, textTransform: "uppercase", textAlign: "center", flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", padding: "0 8px" },
-  scanBtn: { background: "#e8b84b", color: "#000", border: "none", borderRadius: 8, padding: "9px 14px", fontWeight: 800, fontSize: 13, cursor: "pointer", minWidth: 70 },
-  numBadge: { background: "#e8b84b", color: "#000", borderRadius: 4, padding: "2px 8px", fontSize: 11, fontWeight: 900, letterSpacing: 1 },
-  descBox: { background: "#1a1a1e", border: "1px solid #222", borderRadius: 12, padding: "16px 16px" },
-  descText: { fontSize: 14, lineHeight: 1.75, color: "#aaa" },
+  scanBtn: { background: "#e8b84b", color: "#000", border: "none", borderRadius: 8, padding: "9px 14px", fontWeight: 800, fontSize: 16, cursor: "pointer", minWidth: 48 },
+  dlBtn: { background: "#e8b84b", color: "#000", border: "none", borderRadius: 8, padding: "9px 14px", fontWeight: 800, fontSize: 12, cursor: "pointer", minWidth: 60 },
 };
