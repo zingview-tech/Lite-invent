@@ -1,27 +1,193 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 
-// Inject global CSS
+const NHTSA_URL = "https://vpic.nhtsa.dot.gov/api/vehicles/decodevin";
+
 const css = `
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { background: #0d0d0f; }
+  body {
+    background: #f0f4f8;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    -webkit-tap-highlight-color: transparent;
+  }
   @keyframes spin { to { transform: rotate(360deg); } }
-  @keyframes fadeUp { from { opacity:0; transform:translateY(10px); } to { opacity:1; transform:translateY(0); } }
-  .tap:active { opacity: 0.7; transform: scale(0.96); }
+  @keyframes fadeUp { from { opacity:0; transform:translateY(14px); } to { opacity:1; transform:translateY(0); } }
+  .tap { transition: opacity 0.15s, transform 0.15s; }
+  .tap:active { opacity: 0.72; transform: scale(0.97); }
   .shutter:active { transform: scale(0.88) !important; }
+  @media print {
+    .no-print { display: none !important; }
+    .print-show { display: block !important; }
+    body { background: white !important; }
+    .print-card { break-inside: avoid; }
+    .result-card { box-shadow: none !important; border: 1px solid #ddd !important; }
+  }
 `;
-if (!document.getElementById("scanlog-css")) {
-  const el = document.createElement("style");
-  el.id = "scanlog-css";
-  el.textContent = css;
-  document.head.appendChild(el);
+
+if (!document.getElementById("rv-css")) {
+  const s = document.createElement("style");
+  s.id = "rv-css";
+  s.textContent = css;
+  document.head.appendChild(s);
 }
 
-const STORAGE_KEY = "scanlog_v3";
-function loadData() { try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}"); } catch { return {}; } }
-function saveData(d) { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(d)); } catch {} }
+const C = {
+  navy:      "#0d2d6b",
+  blue:      "#1a4fbb",
+  gold:      "#e8a020",
+  offWhite:  "#f0f4f8",
+  card:      "#ffffff",
+  text:      "#1a1a2e",
+  textLight: "#5a6580",
+  border:    "#dde3ee",
+};
 
-// ─── Camera Screen ───
-function CameraScreen({ fileName, savedCount, onCapture, onBack }) {
+// ── Helpers ─────────────────────────────────────────────────────────────────
+
+function isValidVin(v) {
+  return /^[A-HJ-NPR-Z0-9]{17}$/i.test((v || "").replace(/\s/g, ""));
+}
+
+function vinGet(results, name) {
+  const item = results.find(r => r.Variable === name);
+  const val = item?.Value;
+  if (!val || val === "Not Applicable" || val === "0" || val === "null") return null;
+  return val;
+}
+
+function parseNHTSA(results) {
+  const g = n => vinGet(results, n);
+  return {
+    year:          g("Model Year"),
+    make:          g("Make"),
+    model:         g("Model"),
+    trim:          g("Trim") || g("Series"),
+    bodyClass:     g("Body Class"),
+    doors:         g("Number of Doors"),
+    driveType:     g("Drive Type"),
+    cylinders:     g("Engine Number of Cylinders"),
+    displacement:  g("Displacement (L)"),
+    hp:            g("Engine Brake (HP) From"),
+    fuelType:      g("Fuel Type - Primary"),
+    transmSpeed:   g("Transmission Speed"),
+    transmStyle:   g("Transmission Style"),
+    turbo:         g("Turbo"),
+    supercharger:  g("Supercharger"),
+    valveTrain:    g("Valve Train Design"),
+    engineModel:   g("Engine Model"),
+    plantCountry:  g("Plant Country"),
+    plantCity:     g("Plant City"),
+    vehicleType:   g("Vehicle Type"),
+    gvwr:          g("Gross Vehicle Weight Rating From"),
+    series:        g("Series"),
+    abs:           g("Anti-lock Braking System (ABS)"),
+    airbags:       g("Air Bag Loc Front"),
+  };
+}
+
+function getOilRec(d) {
+  const year = parseInt(d.year) || 2000;
+  const make = (d.make || "").toLowerCase();
+  const fuel = (d.fuelType || "").toLowerCase();
+  const cyl  = parseInt(d.cylinders) || 4;
+
+  if (fuel.includes("electric") || fuel.includes("battery ev")) {
+    return { type: "No engine oil required", note: "Electric vehicles do not use engine oil." };
+  }
+  if (fuel.includes("diesel")) {
+    return { type: "5W-40 Full Synthetic Diesel", note: "Diesel engines require diesel-rated oil (look for API CK-4 or FA-4)." };
+  }
+  if (year >= 2020) {
+    return { type: "0W-20 Full Synthetic", note: "Most 2020+ vehicles require full synthetic 0W-20. Verify on oil cap or owner's manual." };
+  }
+  if (year >= 2015) {
+    if (make.includes("honda") || make.includes("acura")) {
+      return { type: "0W-20 Full Synthetic", note: "Honda/Acura 2015+ typically require 0W-20 Honda-certified oil." };
+    }
+    if (make.includes("toyota") || make.includes("lexus") || make.includes("scion")) {
+      return { type: "0W-20 Full Synthetic", note: "Toyota/Lexus 2015+ typically require 0W-20. Check oil cap to confirm." };
+    }
+    return { type: "0W-20 or 5W-20 Full Synthetic", note: "Check the oil cap or owner's manual for the exact specification." };
+  }
+  if (year >= 2010) {
+    if (cyl >= 8) {
+      return { type: "5W-30 Full Synthetic", note: "V8 engines 2010+ commonly use 5W-30. Verify on oil cap." };
+    }
+    return { type: "5W-20 or 5W-30 Synthetic Blend", note: "Check the oil cap or owner's manual for the exact specification." };
+  }
+  if (year >= 2000) {
+    return { type: "5W-30 Conventional or Synthetic", note: "Check the oil cap or owner's manual to confirm." };
+  }
+  if (year >= 1990) {
+    return { type: "10W-30 Conventional", note: "Older vehicles often use conventional 10W-30. Verify with owner's manual." };
+  }
+  return { type: "10W-30 or 10W-40 Conventional", note: "For older vehicles check the owner's manual for the correct weight." };
+}
+
+function getBattery(d) {
+  const make = (d.make || "").toLowerCase();
+  const year = parseInt(d.year) || 2000;
+  const fuel = (d.fuelType || "").toLowerCase();
+  const body = (d.bodyClass || "").toLowerCase();
+  const vtype = (d.vehicleType || "").toLowerCase();
+
+  if (fuel.includes("electric") || fuel.includes("battery ev")) {
+    return { group: "High-Voltage Pack (HV)", note: "EV battery service must be done by a qualified dealer or EV technician." };
+  }
+
+  let hint = "Staff at the parts store can look up the exact group size";
+  if (make.includes("honda") || make.includes("acura")) {
+    hint = year >= 2010 ? "Commonly Group 51R" : "Commonly Group 24F or 51R";
+  } else if (make.includes("toyota") || make.includes("lexus") || make.includes("scion")) {
+    hint = year >= 2005 ? "Commonly Group 24F or Group 35" : "Commonly Group 27F or 24F";
+  } else if (make.includes("ford") || make.includes("lincoln")) {
+    hint = (vtype.includes("truck") || body.includes("pickup")) ? "Commonly Group 65 (trucks) or Group 59" : "Commonly Group 65 or 59";
+  } else if (make.includes("chevrolet") || make.includes("gmc") || make.includes("buick") || make.includes("cadillac")) {
+    hint = "Commonly Group 78 or Group 48";
+  } else if (make.includes("dodge") || make.includes("ram") || make.includes("jeep") || make.includes("chrysler")) {
+    hint = "Commonly Group 34 or Group 65";
+  } else if (make.includes("nissan") || make.includes("infiniti")) {
+    hint = "Commonly Group 35 or Group 24F";
+  } else if (make.includes("hyundai") || make.includes("kia")) {
+    hint = "Commonly Group 47 (H5) or Group 35";
+  } else if (make.includes("subaru")) {
+    hint = "Commonly Group 25 or Group 35";
+  } else if (make.includes("bmw") || make.includes("mercedes") || make.includes("audi") || make.includes("volkswagen")) {
+    hint = "European vehicles may require AGM battery — have dealer or shop verify";
+  }
+
+  return { group: hint, note: "Bring this printout to the parts counter — they will confirm the exact group size and CCA rating for your trim." };
+}
+
+function getEngine(d) {
+  const parts = [];
+  if (d.displacement) parts.push(`${parseFloat(d.displacement).toFixed(1)}L`);
+  if (d.cylinders) {
+    const c = parseInt(d.cylinders);
+    const map = { 3: "3-Cylinder", 4: "4-Cylinder", 5: "5-Cylinder", 6: "V6", 8: "V8", 10: "V10", 12: "V12", 16: "V16" };
+    parts.push(map[c] || `${c}-Cylinder`);
+  }
+  if (d.turbo === "Yes") parts.push("Turbocharged");
+  if (d.supercharger === "Yes") parts.push("Supercharged");
+  if (d.hp) parts.push(`${d.hp} HP`);
+  return parts.join(" ") || "Not available";
+}
+
+function getDrivetrain(d) {
+  const parts = [];
+  if (d.driveType) parts.push(d.driveType);
+  if (d.transmStyle) {
+    const t = d.transmStyle.toLowerCase();
+    const spd = d.transmSpeed ? ` (${d.transmSpeed}-Speed)` : "";
+    if (t.includes("automatic")) parts.push(`Automatic Transmission${spd}`);
+    else if (t.includes("manual") || t.includes("mt/")) parts.push(`Manual Transmission${spd}`);
+    else parts.push(d.transmStyle + spd);
+  }
+  return parts.join(" · ") || "Not available";
+}
+
+// ── Camera Screen ────────────────────────────────────────────────────────────
+
+function CameraScreen({ onCapture, onBack }) {
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
   const streamRef = useRef(null);
@@ -36,7 +202,7 @@ function CameraScreen({ fileName, savedCount, onCapture, onBack }) {
         let stream;
         try {
           stream = await navigator.mediaDevices.getUserMedia({
-            video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } }
+            video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } },
           });
         } catch {
           stream = await navigator.mediaDevices.getUserMedia({ video: true });
@@ -49,23 +215,23 @@ function CameraScreen({ fileName, savedCount, onCapture, onBack }) {
           video.onloadedmetadata = () => {
             video.play().then(() => { if (alive) setStatus("ready"); }).catch(() => { if (alive) setStatus("ready"); });
           };
-          setTimeout(() => { if (alive && status !== "ready") setStatus("ready"); }, 3000);
+          setTimeout(() => { if (alive) setStatus(s => s === "starting" ? "ready" : s); }, 3000);
         }
       } catch (e) {
         if (!alive) return;
-        const msg = e.name === "NotAllowedError"
-          ? "Camera permission was denied.\n\nPlease allow camera access in your browser settings, then come back."
-          : "Could not open the camera. Make sure no other app is using it.";
-        setErrorMsg(msg);
+        setErrorMsg(
+          e.name === "NotAllowedError"
+            ? "Camera access was denied.\n\nPlease allow camera access in your browser settings and try again."
+            : "Could not open the camera. Make sure no other app is using it."
+        );
         setStatus("error");
       }
     })();
     return () => {
       alive = false;
       streamRef.current?.getTracks().forEach(t => t.stop());
-      streamRef.current = null;
     };
-  }, []); // eslint-disable-line
+  }, []);
 
   const shoot = () => {
     if (status !== "ready") return;
@@ -76,247 +242,507 @@ function CameraScreen({ fileName, savedCount, onCapture, onBack }) {
     canvas.height = video.videoHeight || 720;
     canvas.getContext("2d").drawImage(video, 0, 0);
     setFlash(true);
-    setTimeout(() => setFlash(false), 160);
-    onCapture(canvas.toDataURL("image/jpeg", 0.85));
+    setTimeout(() => setFlash(false), 140);
+    onCapture(canvas.toDataURL("image/jpeg", 0.88));
   };
 
-  const S = camStyles;
   return (
-    <div style={S.root}>
+    <div style={{ position: "fixed", inset: 0, background: "#000", display: "flex", flexDirection: "column", zIndex: 100 }}>
       <canvas ref={canvasRef} style={{ display: "none" }} />
-      {flash && <div style={S.flash} />}
-      <video ref={videoRef} autoPlay playsInline muted style={S.video} />
+      {flash && <div style={{ position: "absolute", inset: 0, background: "#fff", opacity: 0.88, zIndex: 200, pointerEvents: "none" }} />}
+      <video ref={videoRef} autoPlay playsInline muted style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} />
+
+      {/* Top bar */}
+      <div style={{ position: "absolute", top: 0, left: 0, right: 0, display: "flex", alignItems: "center", justifyContent: "space-between", padding: "50px 18px 16px", background: "linear-gradient(rgba(0,0,0,0.72), transparent)", zIndex: 10 }}>
+        <button className="tap" onClick={onBack} style={{ background: "rgba(255,255,255,0.18)", border: "none", color: "#fff", borderRadius: 22, padding: "9px 20px", fontSize: 14, fontWeight: 600, cursor: "pointer" }}>← Back</button>
+        <span style={{ color: "#fff", fontSize: 13, fontWeight: 700, letterSpacing: 1.5 }}>SCAN VIN</span>
+        <div style={{ width: 72 }} />
+      </div>
 
       {status === "starting" && (
-        <div style={S.overlay}>
-          <div style={S.spinner} />
-          <p style={S.overlayText}>Opening camera…</p>
+        <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 16, zIndex: 50 }}>
+          <div style={{ width: 44, height: 44, border: "4px solid rgba(255,255,255,0.25)", borderTop: "4px solid #fff", borderRadius: "50%", animation: "spin 0.8s linear infinite" }} />
+          <p style={{ color: "rgba(255,255,255,0.75)", fontSize: 14 }}>Opening camera…</p>
         </div>
       )}
 
       {status === "error" && (
-        <div style={S.overlay}>
-          <div style={{ fontSize: 52, marginBottom: 16 }}>📷</div>
-          <p style={{ color: "#f0ede8", fontSize: 15, textAlign: "center", lineHeight: 1.7, marginBottom: 28, whiteSpace: "pre-line" }}>{errorMsg}</p>
-          <button className="tap" onClick={onBack} style={S.errorBtn}>← Go Back</button>
+        <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.88)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 40, gap: 22, zIndex: 50 }}>
+          <div style={{ fontSize: 58 }}>📷</div>
+          <p style={{ color: "#fff", textAlign: "center", lineHeight: 1.75, fontSize: 15, whiteSpace: "pre-line" }}>{errorMsg}</p>
+          <button className="tap" onClick={onBack} style={{ background: C.gold, color: "#000", border: "none", borderRadius: 12, padding: "14px 32px", fontSize: 15, fontWeight: 800, cursor: "pointer" }}>← Go Back</button>
         </div>
       )}
 
-      <div style={S.topHud}>
-        <button className="tap" onClick={onBack} style={S.backBtn}>← Back</button>
-        <span style={S.fileLabel} title={fileName}>{fileName}</span>
-        <span style={S.badge}>{savedCount} saved</span>
-      </div>
-
+      {/* Viewfinder */}
       {status === "ready" && (
-        <div style={{ position: "absolute", inset: 0, pointerEvents: "none", display: "flex", alignItems: "center", justifyContent: "center" }}>
-          <div style={{ position: "relative", width: 180, height: 180 }}>
-            {["tl", "tr", "bl", "br"].map(c => (
+        <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", pointerEvents: "none", zIndex: 5 }}>
+          <div style={{ position: "relative", width: "82%", maxWidth: 360, height: 88 }}>
+            {["tl","tr","bl","br"].map(c => (
               <div key={c} style={{
-                position: "absolute", width: 28, height: 28,
-                top: c.startsWith("t") ? 0 : "auto", bottom: c.startsWith("b") ? 0 : "auto",
-                left: c.endsWith("l") ? 0 : "auto", right: c.endsWith("r") ? 0 : "auto",
-                borderTop: c.startsWith("t") ? "3px solid #e8b84b" : "none",
-                borderBottom: c.startsWith("b") ? "3px solid #e8b84b" : "none",
-                borderLeft: c.endsWith("l") ? "3px solid #e8b84b" : "none",
-                borderRight: c.endsWith("r") ? "3px solid #e8b84b" : "none",
+                position: "absolute", width: 26, height: 26,
+                top: c[0]==="t" ? -1 : "auto", bottom: c[0]==="b" ? -1 : "auto",
+                left: c[1]==="l" ? -1 : "auto", right: c[1]==="r" ? -1 : "auto",
+                borderTop:    c[0]==="t" ? "3px solid #fff" : "none",
+                borderBottom: c[0]==="b" ? "3px solid #fff" : "none",
+                borderLeft:   c[1]==="l" ? "3px solid #fff" : "none",
+                borderRight:  c[1]==="r" ? "3px solid #fff" : "none",
               }} />
             ))}
+            <div style={{ position: "absolute", inset: 0, border: "1px solid rgba(255,255,255,0.28)", borderRadius: 3 }} />
           </div>
+          <p style={{ color: "rgba(255,255,255,0.8)", fontSize: 12, marginTop: 14, letterSpacing: 1 }}>Align VIN barcode/number in frame</p>
         </div>
       )}
 
-      <div style={S.shutterBar}>
-        <p style={{ color: "rgba(255,255,255,0.4)", fontSize: 11, letterSpacing: 2, marginBottom: 14, textTransform: "uppercase" }}>
-          {status === "ready" ? "Tap to capture" : ""}
+      {/* Shutter bar */}
+      <div style={{ position: "absolute", bottom: 0, left: 0, right: 0, display: "flex", flexDirection: "column", alignItems: "center", paddingBottom: 52, paddingTop: 18, background: "linear-gradient(transparent, rgba(0,0,0,0.72))", zIndex: 10 }}>
+        <p style={{ color: "rgba(255,255,255,0.5)", fontSize: 11, letterSpacing: 2.5, marginBottom: 18, textTransform: "uppercase" }}>
+          {status === "ready" ? "Tap to photograph" : ""}
         </p>
         <button
           className="shutter"
           onClick={shoot}
           disabled={status !== "ready"}
-          style={{ ...S.shutterBtn, opacity: status === "ready" ? 1 : 0.3, cursor: status === "ready" ? "pointer" : "default" }}
+          style={{ width: 82, height: 82, borderRadius: "50%", border: "4px solid rgba(255,255,255,0.9)", background: "transparent", display: "flex", alignItems: "center", justifyContent: "center", cursor: status === "ready" ? "pointer" : "default", opacity: status === "ready" ? 1 : 0.3, transition: "transform 0.1s, opacity 0.2s" }}
         >
-          <div style={S.shutterInner} />
+          <div style={{ width: 64, height: 64, borderRadius: "50%", background: "#fff" }} />
         </button>
       </div>
     </div>
   );
 }
 
-const camStyles = {
-  root: { position: "fixed", inset: 0, background: "#000", display: "flex", flexDirection: "column", overflow: "hidden", zIndex: 100 },
-  video: { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" },
-  flash: { position: "absolute", inset: 0, background: "#fff", opacity: 0.9, zIndex: 200, pointerEvents: "none" },
-  overlay: { position: "absolute", inset: 0, background: "rgba(0,0,0,0.75)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 32, zIndex: 50 },
-  overlayText: { color: "#aaa", fontSize: 14, marginTop: 16 },
-  spinner: { width: 40, height: 40, border: "3px solid #333", borderTop: "3px solid #e8b84b", borderRadius: "50%", animation: "spin 0.75s linear infinite" },
-  errorBtn: { background: "#e8b84b", color: "#000", border: "none", borderRadius: 10, padding: "14px 30px", fontSize: 15, fontWeight: 700, cursor: "pointer" },
-  topHud: { position: "absolute", top: 0, left: 0, right: 0, display: "flex", alignItems: "center", justifyContent: "space-between", padding: "14px 16px", background: "linear-gradient(rgba(0,0,0,0.65), transparent)", zIndex: 10 },
-  backBtn: { background: "rgba(255,255,255,0.15)", border: "none", color: "#fff", borderRadius: 20, padding: "7px 16px", fontSize: 13, fontWeight: 600, cursor: "pointer", backdropFilter: "blur(4px)" },
-  fileLabel: { color: "#fff", fontSize: 13, fontWeight: 700, letterSpacing: 1, maxWidth: 140, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "center" },
-  badge: { background: "#e8b84b", color: "#000", borderRadius: 12, padding: "4px 10px", fontSize: 12, fontWeight: 800, minWidth: 60, textAlign: "center" },
-  shutterBar: { position: "absolute", bottom: 0, left: 0, right: 0, display: "flex", flexDirection: "column", alignItems: "center", paddingBottom: 44, paddingTop: 20, background: "linear-gradient(transparent, rgba(0,0,0,0.65))", zIndex: 10 },
-  shutterBtn: { width: 82, height: 82, borderRadius: "50%", border: "4px solid rgba(255,255,255,0.9)", background: "transparent", display: "flex", alignItems: "center", justifyContent: "center", transition: "transform 0.1s, opacity 0.2s" },
-  shutterInner: { width: 64, height: 64, borderRadius: "50%", background: "#fff" },
-};
+// ── Photo Preview ────────────────────────────────────────────────────────────
 
-// ─── Main App ───
-export default function App() {
-  const [data, setData] = useState(loadData);
-  const [screen, setScreen] = useState("home");
-  const [activeFile, setActiveFile] = useState(null);
-  const [activeItemId, setActiveItemId] = useState(null);
-  const [newFileName, setNewFileName] = useState("");
-  const [showNew, setShowNew] = useState(false);
+function PhotoPreview({ photoUrl, onRetake, onLookup }) {
+  const [vin, setVin] = useState("");
+  const valid = isValidVin(vin);
 
-  useEffect(() => { saveData(data); }, [data]);
-
-  const mut = (fn) => setData(prev => { const d = JSON.parse(JSON.stringify(prev)); fn(d); return d; });
-
-  const createFile = () => {
-    const name = newFileName.trim();
-    if (!name) return;
-    if (data[name]) { alert("That name already exists."); return; }
-    mut(d => { d[name] = { items: [] }; });
-    setNewFileName(""); setShowNew(false);
-    setActiveFile(name); setScreen("file");
-  };
-
-  const handleCapture = (dataUrl) => {
-    mut(d => {
-      if (!d[activeFile]) d[activeFile] = { items: [] };
-      const items = d[activeFile].items;
-      items.push({ id: Date.now(), number: items.length + 1, image: dataUrl, timestamp: new Date().toLocaleString() });
-    });
-  };
-
-  const downloadPhoto = (item) => {
-    const a = document.createElement("a");
-    a.href = item.image;
-    a.download = `photo-${item.number}-${Date.now()}.jpg`;
-    a.click();
-  };
-
-  // Camera screen
-  if (screen === "camera") {
-    return (
-      <CameraScreen
-        fileName={activeFile}
-        savedCount={data[activeFile]?.items.length || 0}
-        onCapture={handleCapture}
-        onBack={() => setScreen("file")}
-      />
-    );
-  }
-
-  // Item detail
-  if (screen === "item") {
-    const item = data[activeFile]?.items.find(i => i.id === activeItemId);
-    if (!item) { setScreen("file"); return null; }
-    return (
-      <div style={pg.root}>
-        <div style={pg.bar}>
-          <button className="tap" onClick={() => { setActiveItemId(null); setScreen("file"); }} style={pg.barBack}>← Back</button>
-          <span style={pg.barTitle}>Photo #{item.number}</span>
-          <button className="tap" onClick={() => downloadPhoto(item)} style={pg.dlBtn}>↓ Save</button>
-        </div>
-        <img src={item.image} alt={`Photo ${item.number}`} style={{ width: "100%", flex: 1, objectFit: "contain", display: "block", background: "#000" }} />
-        <div style={{ padding: "14px 18px", borderTop: "1px solid #1a1a1a" }}>
-          <p style={{ fontSize: 12, color: "#555", letterSpacing: 1 }}>{item.timestamp}</p>
-        </div>
-      </div>
-    );
-  }
-
-  // Album view
-  if (screen === "file" && activeFile) {
-    const fd = data[activeFile] || { items: [] };
-    return (
-      <div style={pg.root}>
-        <div style={pg.bar}>
-          <button className="tap" onClick={() => setScreen("home")} style={pg.barBack}>← Albums</button>
-          <span style={{ ...pg.barTitle, maxWidth: 160 }}>{activeFile}</span>
-          <button className="tap" onClick={() => setScreen("camera")} style={pg.scanBtn}>📷</button>
-        </div>
-        <div style={{ padding: "10px 16px", borderBottom: "1px solid #1a1a1a" }}>
-          <span style={{ fontSize: 11, color: "#555", letterSpacing: 3, textTransform: "uppercase" }}>{fd.items.length} photo{fd.items.length !== 1 ? "s" : ""}</span>
-        </div>
-        {fd.items.length === 0 ? (
-          <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 40, gap: 16, animation: "fadeUp 0.3s ease" }}>
-            <span style={{ fontSize: 56 }}>📷</span>
-            <p style={{ color: "#555", textAlign: "center", lineHeight: 1.8, fontSize: 14 }}>No photos yet.<br />Tap <b style={{ color: "#e8b84b" }}>📷</b> to take one.</p>
-          </div>
-        ) : (
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 2, padding: 2 }}>
-            {fd.items.map(item => (
-              <div key={item.id} className="tap" onClick={() => { setActiveItemId(item.id); setScreen("item"); }} style={{ aspectRatio: "1", overflow: "hidden", cursor: "pointer", position: "relative" }}>
-                <img src={item.image} alt={`Photo ${item.number}`} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-    );
-  }
-
-  // Home
   return (
-    <div style={pg.root}>
-      <div style={{ padding: "44px 22px 24px", borderBottom: "1px solid #1a1a1a" }}>
-        <h1 style={{ fontSize: 38, fontWeight: 900, letterSpacing: 6, fontFamily: "Georgia, serif" }}>
-          PHOTO<span style={{ color: "#e8b84b" }}>LOG</span>
-        </h1>
-        <p style={{ fontSize: 10, letterSpacing: 4, color: "#444", marginTop: 8, textTransform: "uppercase" }}>Capture · Organize · Save</p>
+    <div style={{ position: "fixed", inset: 0, background: "#000", display: "flex", flexDirection: "column", zIndex: 100 }}>
+      {/* Top bar */}
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "50px 18px 14px", background: "rgba(0,0,0,0.85)" }}>
+        <button className="tap" onClick={onRetake} style={{ background: "rgba(255,255,255,0.15)", border: "none", color: "#fff", borderRadius: 22, padding: "9px 20px", fontSize: 14, fontWeight: 600, cursor: "pointer" }}>↩ Retake</button>
+        <span style={{ color: "#fff", fontSize: 13, fontWeight: 700, letterSpacing: 1 }}>ENTER VIN FROM PHOTO</span>
+        <div style={{ width: 72 }} />
       </div>
 
-      <div style={{ flex: 1, padding: "22px 18px" }}>
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
-          <span style={{ fontSize: 10, letterSpacing: 3, color: "#555", textTransform: "uppercase" }}>Albums</span>
-          <button className="tap" onClick={() => setShowNew(v => !v)} style={{ background: "#e8b84b", color: "#000", border: "none", borderRadius: 7, padding: "8px 15px", fontSize: 12, fontWeight: 800, cursor: "pointer" }}>+ New Album</button>
+      {/* Photo */}
+      <div style={{ flex: 1, overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center", background: "#000" }}>
+        <img src={photoUrl} alt="VIN" style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain", display: "block" }} />
+      </div>
+
+      {/* VIN entry */}
+      <div style={{ background: "#111", padding: "20px 18px 42px" }}>
+        <p style={{ color: "#bbb", fontSize: 13, marginBottom: 10 }}>Read the VIN from the photo and type it below:</p>
+        <div style={{ display: "flex", gap: 8 }}>
+          <input
+            autoFocus
+            value={vin}
+            onChange={e => setVin(e.target.value.toUpperCase().replace(/[^A-HJ-NPR-Z0-9]/gi, "").slice(0, 17))}
+            onKeyDown={e => e.key === "Enter" && valid && onLookup(vin)}
+            placeholder="17-character VIN…"
+            maxLength={17}
+            style={{ flex: 1, background: "#1e1e1e", border: `2px solid ${valid ? "#22c55e" : "#444"}`, borderRadius: 10, color: "#fff", padding: "14px 14px", fontSize: 16, fontFamily: "monospace", letterSpacing: 2.5, outline: "none", transition: "border-color 0.2s" }}
+          />
         </div>
-
-        {showNew && (
-          <div style={{ display: "flex", gap: 8, marginBottom: 14, animation: "fadeUp 0.2s ease" }}>
-            <input autoFocus value={newFileName} onChange={e => setNewFileName(e.target.value)} onKeyDown={e => e.key === "Enter" && createFile()} placeholder="Album name…"
-              style={{ flex: 1, background: "#1a1a1e", border: "1px solid #333", borderRadius: 8, color: "#f0ede8", padding: "11px 13px", fontSize: 14, outline: "none" }} />
-            <button className="tap" onClick={createFile} style={{ background: "#e8b84b", color: "#000", border: "none", borderRadius: 8, padding: "11px 15px", fontWeight: 800, fontSize: 13, cursor: "pointer" }}>Go</button>
-            <button className="tap" onClick={() => { setShowNew(false); setNewFileName(""); }} style={{ background: "transparent", border: "1px solid #2a2a2e", color: "#666", borderRadius: 8, padding: "11px 12px", cursor: "pointer", fontSize: 14 }}>✕</button>
-          </div>
-        )}
-
-        {Object.keys(data).length === 0 ? (
-          <div style={{ textAlign: "center", padding: "60px 16px", animation: "fadeUp 0.3s ease" }}>
-            <div style={{ fontSize: 52, marginBottom: 16 }}>🗂️</div>
-            <p style={{ color: "#555", fontSize: 14, lineHeight: 1.9 }}>No albums yet.<br />Create one to start taking photos.</p>
-          </div>
-        ) : (
-          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            {Object.entries(data).map(([name, fd]) => (
-              <div key={name} className="tap" onClick={() => { setActiveFile(name); setScreen("file"); }} style={{ background: "#1a1a1e", border: "1px solid #222", borderRadius: 12, overflow: "hidden", cursor: "pointer", animation: "fadeUp 0.25s ease", display: "flex", alignItems: "center" }}>
-                {fd.items.length > 0
-                  ? <img src={fd.items[fd.items.length - 1].image} alt="" style={{ width: 64, height: 64, objectFit: "cover", flexShrink: 0 }} />
-                  : <div style={{ width: 64, height: 64, background: "#111", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, fontSize: 24 }}>📷</div>
-                }
-                <div style={{ flex: 1, minWidth: 0, padding: "0 14px" }}>
-                  <p style={{ fontSize: 15, fontWeight: 700, color: "#f0ede8", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{name}</p>
-                  <p style={{ fontSize: 11, color: "#555", marginTop: 3, letterSpacing: 1 }}>{fd.items.length} photo{fd.items.length !== 1 ? "s" : ""}</p>
-                </div>
-                <button className="tap" onClick={e => { e.stopPropagation(); if (confirm(`Delete "${name}"?`)) { mut(d => { delete d[name]; }); } }} style={{ background: "transparent", border: "none", color: "#444", fontSize: 17, cursor: "pointer", padding: "0 8px" }}>🗑</button>
-                <span style={{ color: "#333", fontSize: 22, paddingRight: 14 }}>›</span>
-              </div>
-            ))}
-          </div>
-        )}
+        <p style={{ color: valid ? "#22c55e" : "#666", fontSize: 11, marginTop: 8, letterSpacing: 1 }}>
+          {valid ? "✓ Valid VIN (17 characters)" : `${vin.length}/17 characters`}
+        </p>
+        <button
+          className="tap"
+          onClick={() => valid && onLookup(vin)}
+          disabled={!valid}
+          style={{ width: "100%", marginTop: 14, background: valid ? C.gold : "#2a2a2a", color: valid ? "#000" : "#555", border: "none", borderRadius: 13, padding: "17px", fontSize: 17, fontWeight: 800, cursor: valid ? "pointer" : "default", transition: "background 0.2s, color 0.2s" }}
+        >
+          Look Up This VIN →
+        </button>
       </div>
     </div>
   );
 }
 
-const pg = {
-  root: { minHeight: "100vh", background: "#0d0d0f", color: "#f0ede8", fontFamily: "monospace", display: "flex", flexDirection: "column" },
-  bar: { display: "flex", alignItems: "center", justifyContent: "space-between", padding: "15px 16px", borderBottom: "1px solid #1a1a1a", background: "#0d0d0f", position: "sticky", top: 0, zIndex: 10 },
-  barBack: { background: "transparent", border: "none", color: "#e8b84b", fontSize: 14, cursor: "pointer", minWidth: 60 },
-  barTitle: { fontSize: 12, letterSpacing: 2, textTransform: "uppercase", textAlign: "center", flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", padding: "0 8px" },
-  scanBtn: { background: "#e8b84b", color: "#000", border: "none", borderRadius: 8, padding: "9px 14px", fontWeight: 800, fontSize: 16, cursor: "pointer", minWidth: 48 },
-  dlBtn: { background: "#e8b84b", color: "#000", border: "none", borderRadius: 8, padding: "9px 14px", fontWeight: 800, fontSize: 12, cursor: "pointer", minWidth: 60 },
-};
+// ── Results Card ─────────────────────────────────────────────────────────────
+
+function InfoCard({ icon, title, value, note, accentColor, index }) {
+  return (
+    <div className="result-card print-card" style={{ background: C.card, borderRadius: 15, padding: "18px 20px", display: "flex", alignItems: "flex-start", gap: 16, boxShadow: "0 2px 10px rgba(0,0,0,0.07)", border: `1px solid ${C.border}`, animation: `fadeUp 0.35s ease ${(index || 0) * 0.045}s both` }}>
+      <div style={{ width: 48, height: 48, borderRadius: 13, background: accentColor || "#e8f0fe", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 24, flexShrink: 0 }}>{icon}</div>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <p style={{ fontSize: 10, fontWeight: 800, letterSpacing: 2, color: C.textLight, textTransform: "uppercase", marginBottom: 5 }}>{title}</p>
+        <p style={{ fontSize: 16, fontWeight: 700, color: C.text, lineHeight: 1.35 }}>{value}</p>
+        {note && <p style={{ fontSize: 12, color: C.textLight, marginTop: 5, lineHeight: 1.6 }}>{note}</p>}
+      </div>
+    </div>
+  );
+}
+
+// ── Results Screen ───────────────────────────────────────────────────────────
+
+function ResultsScreen({ vin, data, onBack }) {
+  const oil      = getOilRec(data);
+  const battery  = getBattery(data);
+  const engine   = getEngine(data);
+  const driveline = getDrivetrain(data);
+  const isEV     = (data.fuelType || "").toLowerCase().includes("electric") || (data.fuelType || "").toLowerCase().includes("battery");
+  const fullName = [data.year, data.make, data.model, data.trim].filter(Boolean).join(" ");
+  const shortName = [data.year, data.make, data.model].filter(Boolean).join(" ");
+  const origin   = [data.plantCity, data.plantCountry].filter(Boolean).join(", ") || "Not available";
+
+  const cards = [
+    {
+      icon: "🚗",
+      title: "Vehicle",
+      value: fullName || "Unknown Vehicle",
+      note: [data.bodyClass, data.doors ? `${data.doors}-Door` : null].filter(Boolean).join(" · ") || null,
+      accentColor: "#dbeafe",
+    },
+    {
+      icon: "⚙️",
+      title: "Engine",
+      value: isEV ? "Electric Motor" : engine,
+      note: data.valveTrain || data.engineModel || null,
+      accentColor: "#fef3c7",
+    },
+    {
+      icon: "⛽",
+      title: "Fuel Type",
+      value: data.fuelType || "Not available",
+      note: null,
+      accentColor: "#dcfce7",
+    },
+    {
+      icon: "🔄",
+      title: "Drivetrain & Transmission",
+      value: driveline,
+      note: null,
+      accentColor: "#ede9fe",
+    },
+    {
+      icon: "🛢️",
+      title: "Oil Recommendation",
+      value: oil.type,
+      note: oil.note,
+      accentColor: "#fff7ed",
+    },
+    {
+      icon: "🔋",
+      title: "Battery",
+      value: battery.group,
+      note: battery.note,
+      accentColor: "#ecfdf5",
+    },
+    {
+      icon: "💡",
+      title: "Headlight Bulbs",
+      value: "Ask the parts associate",
+      note: `Common types: H11, H7, H13, 9003, or LED equivalent. Give them your ${shortName || "vehicle info"} and they will pull up the exact bulb for your trim.`,
+      accentColor: "#fefce8",
+    },
+    {
+      icon: "🌧️",
+      title: "Wiper Blades",
+      value: "Ask the parts associate",
+      note: `Driver and passenger blade sizes vary by trim. Bring this printout — staff can look up driver/passenger sizes instantly for your ${shortName || "vehicle"}.`,
+      accentColor: "#e0f2fe",
+    },
+    {
+      icon: "🌬️",
+      title: "Air Filter (Engine & Cabin)",
+      value: "Ask the parts associate",
+      note: `Engine air filter and cabin air filter part numbers are specific to your ${data.year || ""} ${data.make || ""} ${data.model || ""} engine. Staff look these up in seconds.`,
+      accentColor: "#f0fdf4",
+    },
+    {
+      icon: "🏭",
+      title: "Assembly Plant",
+      value: origin,
+      note: `Vehicle Identification Number: ${vin}`,
+      accentColor: "#f1f5f9",
+    },
+  ];
+
+  return (
+    <div style={{ minHeight: "100vh", background: C.offWhite }}>
+      {/* Nav bar */}
+      <div className="no-print" style={{ background: C.navy, padding: "50px 18px 18px", position: "sticky", top: 0, zIndex: 10, boxShadow: "0 2px 12px rgba(0,0,0,0.3)" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 14 }}>
+          <button className="tap" onClick={onBack} style={{ background: "rgba(255,255,255,0.15)", border: "none", color: "#fff", borderRadius: 22, padding: "9px 18px", fontSize: 13, fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap" }}>← New Search</button>
+          <div style={{ flex: 1 }} />
+          <button className="tap" onClick={() => window.print()} style={{ background: C.gold, border: "none", color: "#000", borderRadius: 22, padding: "9px 18px", fontSize: 13, fontWeight: 700, cursor: "pointer", display: "flex", alignItems: "center", gap: 6 }}>
+            🖨️ Print
+          </button>
+        </div>
+        <p style={{ color: "rgba(255,255,255,0.55)", fontSize: 10, letterSpacing: 2.5, textTransform: "uppercase", marginBottom: 4 }}>Vehicle Report</p>
+        <h2 style={{ color: "#fff", fontSize: 21, fontWeight: 800, lineHeight: 1.25 }}>{fullName || "Unknown Vehicle"}</h2>
+        <p style={{ color: "rgba(255,255,255,0.45)", fontSize: 12, marginTop: 5, fontFamily: "monospace", letterSpacing: 1.5 }}>VIN: {vin}</p>
+      </div>
+
+      {/* Print-only header */}
+      <div className="print-show" style={{ display: "none", padding: "24px 24px 16px", borderBottom: "3px solid #0d2d6b", marginBottom: 8 }}>
+        <h1 style={{ fontSize: 30, color: "#0d2d6b", fontWeight: 900, letterSpacing: 2 }}>READY<span style={{ color: "#e8a020" }}>VIN</span></h1>
+        <h2 style={{ fontSize: 20, fontWeight: 700, color: "#1a1a2e", marginTop: 6 }}>{fullName}</h2>
+        <p style={{ fontSize: 12, color: "#5a6580", marginTop: 4, fontFamily: "monospace", letterSpacing: 1 }}>VIN: {vin}</p>
+        <p style={{ fontSize: 11, color: "#999", marginTop: 4 }}>Printed from ReadyVIN — show this at the parts counter</p>
+      </div>
+
+      <div style={{ padding: "18px 16px 48px", display: "flex", flexDirection: "column", gap: 10 }}>
+        {cards.map((card, i) => (
+          <InfoCard key={i} {...card} index={i} />
+        ))}
+
+        {/* Disclaimer */}
+        <div style={{ background: "#fffbeb", borderRadius: 14, padding: "16px 20px", border: "1px solid #fde68a", marginTop: 6 }}>
+          <p style={{ fontSize: 12, color: "#92400e", lineHeight: 1.75 }}>
+            <strong>Important:</strong> Oil type is a year/fuel-based recommendation — always confirm on the oil cap or in your owner's manual.
+            Wiper, battery, headlight, and filter sizes vary by trim — show this printout at the parts counter and staff will pull up exact part numbers using your VIN.
+          </p>
+        </div>
+
+        {/* Footer */}
+        <p className="no-print" style={{ textAlign: "center", fontSize: 11, color: "#bbb", marginTop: 4, lineHeight: 1.7 }}>
+          Vehicle data: NHTSA (National Highway Traffic Safety Administration)<br />
+          Free government VIN database — no account needed
+        </p>
+      </div>
+    </div>
+  );
+}
+
+// ── Loading Screen ───────────────────────────────────────────────────────────
+
+function LoadingScreen({ vin }) {
+  return (
+    <div style={{ minHeight: "100vh", background: `linear-gradient(160deg, ${C.navy} 0%, #1a4fbb 100%)`, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 22, padding: 40 }}>
+      <div style={{ width: 54, height: 54, border: "4px solid rgba(255,255,255,0.2)", borderTop: `4px solid ${C.gold}`, borderRadius: "50%", animation: "spin 0.9s linear infinite" }} />
+      <p style={{ color: "#fff", fontSize: 20, fontWeight: 700 }}>Looking up your VIN…</p>
+      <p style={{ color: "rgba(255,255,255,0.5)", fontSize: 13, fontFamily: "monospace", letterSpacing: 1.5 }}>{vin}</p>
+      <p style={{ color: "rgba(255,255,255,0.4)", fontSize: 13, textAlign: "center", maxWidth: 280, lineHeight: 1.7 }}>Checking NHTSA vehicle database…</p>
+    </div>
+  );
+}
+
+// ── Home Screen ──────────────────────────────────────────────────────────────
+
+function HomeScreen({ onSearch, onCamera, recentVins }) {
+  const [vin, setVin] = useState("");
+  const [focused, setFocused] = useState(false);
+  const valid = isValidVin(vin);
+
+  const handleInput = e => {
+    setVin(e.target.value.toUpperCase().replace(/[^A-HJ-NPR-Z0-9\s]/gi, "").slice(0, 17));
+  };
+
+  const submit = () => valid && onSearch(vin.replace(/\s/g, ""));
+
+  return (
+    <div style={{ minHeight: "100vh", background: C.offWhite, display: "flex", flexDirection: "column" }}>
+      {/* Hero */}
+      <div style={{ background: `linear-gradient(160deg, ${C.navy} 0%, #1a4fbb 100%)`, padding: "60px 24px 52px", textAlign: "center" }}>
+        {/* Logo */}
+        <div style={{ width: 74, height: 74, borderRadius: 22, background: C.gold, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 36, margin: "0 auto 22px", boxShadow: "0 8px 28px rgba(0,0,0,0.3)" }}>🔍</div>
+        <h1 style={{ color: "#fff", fontSize: 38, fontWeight: 900, letterSpacing: 2.5, marginBottom: 6 }}>
+          READY<span style={{ color: C.gold }}>VIN</span>
+        </h1>
+        <p style={{ color: "rgba(255,255,255,0.68)", fontSize: 14, letterSpacing: 0.5, marginBottom: 36 }}>
+          Scan or enter your VIN — get your car's essentials
+        </p>
+
+        {/* Search bar */}
+        <div style={{ background: "#fff", borderRadius: 18, padding: "6px 6px 6px 20px", display: "flex", alignItems: "center", gap: 8, boxShadow: focused ? `0 0 0 3px ${C.gold}88` : "0 6px 24px rgba(0,0,0,0.22)", transition: "box-shadow 0.2s", maxWidth: 500, margin: "0 auto" }}>
+          <input
+            value={vin}
+            onChange={handleInput}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
+            onKeyDown={e => e.key === "Enter" && submit()}
+            placeholder="Paste or type your VIN here…"
+            maxLength={17}
+            style={{ flex: 1, border: "none", outline: "none", fontSize: 16, fontFamily: "monospace", letterSpacing: 2, color: C.text, background: "transparent", minWidth: 0, padding: "8px 0" }}
+          />
+          <button
+            className="tap"
+            onClick={submit}
+            disabled={!valid}
+            style={{ background: valid ? C.gold : "#e8edf5", color: valid ? "#000" : "#aab", border: "none", borderRadius: 13, padding: "13px 22px", fontWeight: 800, fontSize: 14, cursor: valid ? "pointer" : "default", whiteSpace: "nowrap", transition: "background 0.2s, color 0.2s", flexShrink: 0 }}
+          >
+            Search →
+          </button>
+        </div>
+
+        <p style={{ color: valid ? "#80ffaa" : "rgba(255,255,255,0.42)", fontSize: 11, marginTop: 10, letterSpacing: 1, transition: "color 0.2s" }}>
+          {valid
+            ? "✓ Valid VIN — tap Search"
+            : vin.length > 0
+              ? `${vin.length} of 17 characters entered`
+              : "VIN is 17 characters — found on your dashboard or door jamb"}
+        </p>
+
+        {/* Camera button */}
+        <button
+          className="tap no-print"
+          onClick={onCamera}
+          style={{ marginTop: 20, background: "rgba(255,255,255,0.14)", border: "1px solid rgba(255,255,255,0.3)", color: "#fff", borderRadius: 32, padding: "13px 30px", fontSize: 14, fontWeight: 600, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 10, backdropFilter: "blur(4px)" }}
+        >
+          📷 Photograph My VIN
+        </button>
+      </div>
+
+      {/* Body */}
+      <div style={{ flex: 1, padding: "26px 18px 50px" }}>
+
+        {/* Where is my VIN */}
+        <div style={{ background: C.card, borderRadius: 18, padding: "20px 20px", marginBottom: 20, boxShadow: "0 2px 10px rgba(0,0,0,0.06)", border: `1px solid ${C.border}` }}>
+          <p style={{ fontSize: 11, fontWeight: 800, letterSpacing: 2, color: C.textLight, textTransform: "uppercase", marginBottom: 14 }}>Where Is My VIN?</p>
+          {[
+            { icon: "🚗", text: "Dashboard — driver's side, visible through the windshield from outside" },
+            { icon: "🚪", text: "Driver's door jamb — open the door, look at the post/pillar" },
+            { icon: "📄", text: "Vehicle registration card or title document" },
+            { icon: "🛡️", text: "Insurance card or insurance policy documents" },
+          ].map((item, i) => (
+            <div key={i} style={{ display: "flex", alignItems: "flex-start", gap: 13, padding: "10px 0", borderTop: i > 0 ? `1px solid ${C.border}` : "none" }}>
+              <span style={{ fontSize: 20, flexShrink: 0, marginTop: 1 }}>{item.icon}</span>
+              <p style={{ fontSize: 14, color: C.text, lineHeight: 1.55 }}>{item.text}</p>
+            </div>
+          ))}
+        </div>
+
+        {/* What you'll get */}
+        <div style={{ background: C.card, borderRadius: 18, padding: "20px 20px", marginBottom: 20, boxShadow: "0 2px 10px rgba(0,0,0,0.06)", border: `1px solid ${C.border}` }}>
+          <p style={{ fontSize: 11, fontWeight: 800, letterSpacing: 2, color: C.textLight, textTransform: "uppercase", marginBottom: 14 }}>What You'll Get</p>
+          {[
+            "Year, Make, Model & Trim",
+            "Engine size, cylinders, and horsepower",
+            "Fuel type and drivetrain",
+            "Oil type recommendation",
+            "Battery group size guidance",
+            "Headlight bulb type reference",
+            "Wiper blade size reference",
+            "Air filter information",
+            "Where your vehicle was assembled",
+            "Printable report to take to AutoZone, O'Reilly, or any parts store",
+          ].map((item, i) => (
+            <div key={i} style={{ display: "flex", alignItems: "flex-start", gap: 12, padding: "8px 0", borderTop: i > 0 ? `1px solid ${C.border}` : "none" }}>
+              <span style={{ color: C.gold, fontSize: 16, flexShrink: 0, marginTop: 1, fontWeight: 900 }}>✓</span>
+              <p style={{ fontSize: 13, color: C.text, lineHeight: 1.5 }}>{item}</p>
+            </div>
+          ))}
+        </div>
+
+        {/* Recent lookups */}
+        {recentVins.length > 0 && (
+          <div style={{ marginBottom: 20 }}>
+            <p style={{ fontSize: 11, fontWeight: 800, letterSpacing: 2, color: C.textLight, textTransform: "uppercase", marginBottom: 10 }}>Recent Lookups</p>
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              {recentVins.map((item, i) => (
+                <div key={i} className="tap" onClick={() => onSearch(item.vin)} style={{ background: C.card, borderRadius: 13, padding: "14px 16px", display: "flex", alignItems: "center", gap: 12, cursor: "pointer", boxShadow: "0 2px 8px rgba(0,0,0,0.05)", border: `1px solid ${C.border}` }}>
+                  <span style={{ fontSize: 24 }}>🚗</span>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <p style={{ fontWeight: 700, fontSize: 14, color: C.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.name || item.vin}</p>
+                    <p style={{ fontSize: 11, color: C.textLight, fontFamily: "monospace", marginTop: 2, letterSpacing: 1 }}>{item.vin}</p>
+                  </div>
+                  <span style={{ color: C.textLight, fontSize: 20 }}>›</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <p style={{ textAlign: "center", fontSize: 12, color: "#bbb", lineHeight: 1.8 }}>
+          Vehicle data provided by the NHTSA (National Highway<br />Traffic Safety Administration) — free U.S. government database
+        </p>
+      </div>
+    </div>
+  );
+}
+
+// ── App Root ─────────────────────────────────────────────────────────────────
+
+export default function App() {
+  const [screen, setScreen] = useState("home"); // home | camera | preview | loading | results | error
+  const [vin, setVin] = useState("");
+  const [photoUrl, setPhotoUrl] = useState(null);
+  const [vehicleData, setVehicleData] = useState(null);
+  const [errorMsg, setErrorMsg] = useState("");
+  const [recentVins, setRecentVins] = useState(() => {
+    try { return JSON.parse(localStorage.getItem("readyvin_recent") || "[]"); } catch { return []; }
+  });
+
+  const saveRecent = (v, name) => {
+    setRecentVins(prev => {
+      const list = [{ vin: v, name }, ...prev.filter(x => x.vin !== v)].slice(0, 5);
+      localStorage.setItem("readyvin_recent", JSON.stringify(list));
+      return list;
+    });
+  };
+
+  const lookupVin = useCallback(async (rawVin) => {
+    const cleanVin = rawVin.replace(/\s/g, "").toUpperCase();
+    setVin(cleanVin);
+    setScreen("loading");
+    try {
+      const res = await fetch(`${NHTSA_URL}/${cleanVin}?format=json`);
+      if (!res.ok) throw new Error("Network error — please check your connection.");
+      const json = await res.json();
+      const results = json.Results || [];
+      const parsed = parseNHTSA(results);
+      if (!parsed.make && !parsed.model && !parsed.year) {
+        throw new Error("No vehicle found for this VIN. Please double-check the number and try again.");
+      }
+      setVehicleData(parsed);
+      const name = [parsed.year, parsed.make, parsed.model].filter(Boolean).join(" ");
+      saveRecent(cleanVin, name);
+      setScreen("results");
+    } catch (e) {
+      setErrorMsg(e.message || "Could not look up VIN. Please check your connection and try again.");
+      setScreen("error");
+    }
+  }, []); // eslint-disable-line
+
+  if (screen === "camera") {
+    return (
+      <CameraScreen
+        onCapture={url => { setPhotoUrl(url); setScreen("preview"); }}
+        onBack={() => setScreen("home")}
+      />
+    );
+  }
+
+  if (screen === "preview") {
+    return (
+      <PhotoPreview
+        photoUrl={photoUrl}
+        onRetake={() => setScreen("camera")}
+        onLookup={v => lookupVin(v)}
+      />
+    );
+  }
+
+  if (screen === "loading") {
+    return <LoadingScreen vin={vin} />;
+  }
+
+  if (screen === "results" && vehicleData) {
+    return <ResultsScreen vin={vin} data={vehicleData} onBack={() => setScreen("home")} />;
+  }
+
+  if (screen === "error") {
+    return (
+      <div style={{ minHeight: "100vh", background: `linear-gradient(160deg, ${C.navy} 0%, #1a4fbb 100%)`, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 40, gap: 22, textAlign: "center" }}>
+        <div style={{ fontSize: 60 }}>⚠️</div>
+        <h2 style={{ color: "#fff", fontSize: 22, fontWeight: 800 }}>VIN Not Found</h2>
+        <p style={{ color: "rgba(255,255,255,0.65)", fontSize: 15, lineHeight: 1.75, maxWidth: 320 }}>{errorMsg}</p>
+        <button className="tap" onClick={() => setScreen("home")} style={{ background: C.gold, color: "#000", border: "none", borderRadius: 13, padding: "16px 36px", fontSize: 17, fontWeight: 800, cursor: "pointer" }}>← Try Again</button>
+      </div>
+    );
+  }
+
+  return (
+    <HomeScreen
+      onSearch={lookupVin}
+      onCamera={() => setScreen("camera")}
+      recentVins={recentVins}
+    />
+  );
+}
