@@ -11,9 +11,27 @@ const css = `
   }
   @keyframes spin { to { transform: rotate(360deg); } }
   @keyframes fadeUp { from { opacity:0; transform:translateY(14px); } to { opacity:1; transform:translateY(0); } }
+  @keyframes floatUp { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-8px)} }
   .tap { transition: opacity 0.15s, transform 0.15s; }
   .tap:active { opacity: 0.72; transform: scale(0.97); }
   .shutter:active { transform: scale(0.88) !important; }
+  .lp-btn-primary { transition: transform 0.15s, box-shadow 0.15s; }
+  .lp-btn-primary:hover { transform: translateY(-2px); box-shadow: 0 8px 28px rgba(232,160,32,0.45) !important; }
+  .lp-btn-primary:active { transform: scale(0.97); }
+  .lp-btn-ghost { transition: background 0.2s, color 0.2s; }
+  .lp-btn-ghost:hover { background: rgba(255,255,255,0.22) !important; }
+  .feature-card { transition: transform 0.2s, box-shadow 0.2s; }
+  .feature-card:hover { transform: translateY(-3px); box-shadow: 0 8px 24px rgba(0,0,0,0.1) !important; }
+  @media (min-width: 640px) {
+    .feat-grid { grid-template-columns: repeat(2, 1fr) !important; }
+    .step-row { flex-direction: row !important; }
+    .hero-btns { flex-direction: row !important; justify-content: center !important; }
+  }
+  @media (min-width: 900px) {
+    .feat-grid { grid-template-columns: repeat(3, 1fr) !important; }
+    .lp-section { padding-left: 64px !important; padding-right: 64px !important; }
+    .hero-inner { padding-left: 40px !important; padding-right: 40px !important; }
+  }
   @media print {
     .no-print { display: none !important; }
     .print-show { display: block !important; }
@@ -523,6 +541,258 @@ function LoadingScreen({ vin }) {
   );
 }
 
+// ── Landing Page ─────────────────────────────────────────────────────────────
+
+function LandingPage({ onStart }) {
+  const features = [
+    { icon: "🚗", title: "Year, Make & Model", desc: "Instantly identify your exact vehicle including trim and body style." },
+    { icon: "⚙️", title: "Engine Details", desc: "Displacement, cylinders, horsepower, turbo — everything about what's under the hood." },
+    { icon: "🛢️", title: "Oil Type", desc: "Get the right oil grade for your engine year and type — no more guessing." },
+    { icon: "🔋", title: "Battery Guidance", desc: "Know your battery group size before you walk in the door." },
+    { icon: "💡", title: "Headlight Bulbs", desc: "Reference card for headlight, brake, and turn-signal bulb types." },
+    { icon: "🌧️", title: "Wiper Blade Sizes", desc: "Driver and passenger blade lengths — stop buying the wrong size." },
+    { icon: "🌬️", title: "Air Filter Info", desc: "Engine and cabin air filter details for your exact vehicle." },
+    { icon: "🖨️", title: "Printable Report", desc: "One tap to print a clean report and hand it to any parts store associate." },
+    { icon: "📷", title: "Camera Scan", desc: "Photograph your VIN sticker — no typing, no squinting, no mistakes." },
+  ];
+
+  const steps = [
+    { num: "1", icon: "🔍", title: "Enter or Photograph Your VIN", desc: "Type your 17-character VIN into the search bar, paste it from your registration, or use your phone camera to photograph the VIN sticker on your dashboard or door jamb." },
+    { num: "2", icon: "⚡", title: "We Decode It Instantly", desc: "ReadyVIN checks the free U.S. government NHTSA vehicle database and pulls your car's full profile — make, model, engine, drivetrain, and more — in seconds." },
+    { num: "3", icon: "📋", title: "Get Your Printable Report", desc: "Review your 10 essential maintenance facts on screen, then hit Print to take a clean, easy-to-read report to AutoZone, O'Reilly, NAPA, or any parts store." },
+  ];
+
+  const personas = [
+    { icon: "👴", title: "First Time at the Parts Store?", desc: "No need to know your car inside out. Just scan your VIN and walk in with the printout — the staff will take it from there." },
+    { icon: "👩‍👧", title: "New Car Owner", desc: "Just bought a used car and have no idea what it needs? Your VIN tells us everything about what that car uses for oil, filters, and more." },
+    { icon: "🔧", title: "DIY Mechanic", desc: "Skip the parts catalog search. Get the specs you need in one place and get to work faster." },
+    { icon: "👨‍👩‍👧", title: "Family Fleet Manager", desc: "Multiple vehicles in the household? Look up each one, save the results, and always know what each car needs." },
+  ];
+
+  return (
+    <div style={{ minHeight: "100vh", background: "#fff", overflowX: "hidden" }}>
+
+      {/* ── Nav ── */}
+      <nav style={{ position: "sticky", top: 0, zIndex: 50, background: "rgba(255,255,255,0.96)", backdropFilter: "blur(10px)", borderBottom: "1px solid #e8edf5", padding: "0 24px" }}>
+        <div style={{ maxWidth: 1000, margin: "0 auto", display: "flex", alignItems: "center", justifyContent: "space-between", height: 60 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <div style={{ width: 34, height: 34, borderRadius: 9, background: C.navy, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 16 }}>🔍</div>
+            <span style={{ fontSize: 18, fontWeight: 900, color: C.navy, letterSpacing: 1.5 }}>READY<span style={{ color: C.gold }}>VIN</span></span>
+          </div>
+          <button className="tap lp-btn-primary" onClick={onStart} style={{ background: C.gold, color: "#000", border: "none", borderRadius: 22, padding: "9px 22px", fontSize: 13, fontWeight: 800, cursor: "pointer", boxShadow: "0 4px 14px rgba(232,160,32,0.35)" }}>
+            Look Up My Car →
+          </button>
+        </div>
+      </nav>
+
+      {/* ── Hero ── */}
+      <div style={{ background: `linear-gradient(150deg, ${C.navy} 0%, #1638a0 55%, #2563eb 100%)`, padding: "72px 24px 80px", textAlign: "center", position: "relative", overflow: "hidden" }}>
+        {/* Background decoration */}
+        <div style={{ position: "absolute", top: -60, right: -60, width: 320, height: 320, borderRadius: "50%", background: "rgba(232,160,32,0.08)", pointerEvents: "none" }} />
+        <div style={{ position: "absolute", bottom: -80, left: -80, width: 400, height: 400, borderRadius: "50%", background: "rgba(255,255,255,0.04)", pointerEvents: "none" }} />
+
+        <div className="hero-inner" style={{ maxWidth: 680, margin: "0 auto", position: "relative" }}>
+          {/* Badge */}
+          <div style={{ display: "inline-flex", alignItems: "center", gap: 7, background: "rgba(232,160,32,0.18)", border: "1px solid rgba(232,160,32,0.4)", borderRadius: 32, padding: "6px 16px", marginBottom: 28 }}>
+            <span style={{ fontSize: 14 }}>🇺🇸</span>
+            <span style={{ fontSize: 12, color: C.gold, fontWeight: 700, letterSpacing: 1 }}>Powered by free U.S. government data</span>
+          </div>
+
+          <h1 style={{ color: "#fff", fontSize: "clamp(32px, 8vw, 58px)", fontWeight: 900, lineHeight: 1.1, letterSpacing: -0.5, marginBottom: 22 }}>
+            Know Your Car's<br /><span style={{ color: C.gold }}>Essentials</span> — In Seconds
+          </h1>
+
+          <p style={{ color: "rgba(255,255,255,0.75)", fontSize: "clamp(15px, 3.5vw, 19px)", lineHeight: 1.7, marginBottom: 40, maxWidth: 520, margin: "0 auto 40px" }}>
+            Scan or enter your VIN number to get a complete maintenance reference card — oil type, battery, wipers, headlights, and more. Print it and take it to any auto parts store.
+          </p>
+
+          <div className="hero-btns" style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 14 }}>
+            <button className="tap lp-btn-primary" onClick={onStart} style={{ background: C.gold, color: "#000", border: "none", borderRadius: 14, padding: "17px 42px", fontSize: 18, fontWeight: 900, cursor: "pointer", boxShadow: "0 6px 24px rgba(232,160,32,0.4)", letterSpacing: 0.3 }}>
+              Look Up My Car — It's Free
+            </button>
+            <button className="tap lp-btn-ghost" onClick={onStart} style={{ background: "rgba(255,255,255,0.12)", color: "#fff", border: "1px solid rgba(255,255,255,0.25)", borderRadius: 14, padding: "14px 32px", fontSize: 15, fontWeight: 600, cursor: "pointer" }}>
+              📷 Scan VIN with Camera
+            </button>
+          </div>
+
+          <p style={{ color: "rgba(255,255,255,0.38)", fontSize: 12, marginTop: 22, letterSpacing: 0.5 }}>
+            No sign-up · No account · No cost · Works on any phone or computer
+          </p>
+        </div>
+      </div>
+
+      {/* ── Problem strip ── */}
+      <div style={{ background: "#1a1a2e", padding: "36px 24px" }}>
+        <div style={{ maxWidth: 900, margin: "0 auto", display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 12 }}>
+          {[
+            { q: "Wrong wiper size again?", emoji: "😩" },
+            { q: "Which oil goes in this car?", emoji: "🤔" },
+            { q: "What battery does it take?", emoji: "😅" },
+            { q: "Which headlight bulb fits?", emoji: "💭" },
+          ].map((item, i) => (
+            <div key={i} style={{ background: "rgba(255,255,255,0.07)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 32, padding: "10px 20px", display: "flex", alignItems: "center", gap: 9 }}>
+              <span style={{ fontSize: 20 }}>{item.emoji}</span>
+              <span style={{ color: "rgba(255,255,255,0.75)", fontSize: 14, fontWeight: 500 }}>{item.q}</span>
+            </div>
+          ))}
+        </div>
+        <p style={{ textAlign: "center", color: C.gold, fontWeight: 800, fontSize: 17, marginTop: 18, letterSpacing: 0.3 }}>
+          ReadyVIN answers all of these — instantly, from your VIN.
+        </p>
+      </div>
+
+      {/* ── How It Works ── */}
+      <div className="lp-section" style={{ maxWidth: 900, margin: "0 auto", padding: "72px 24px" }}>
+        <div style={{ textAlign: "center", marginBottom: 52 }}>
+          <p style={{ fontSize: 11, fontWeight: 800, letterSpacing: 3, color: C.gold, textTransform: "uppercase", marginBottom: 10 }}>Simple as 1 · 2 · 3</p>
+          <h2 style={{ fontSize: "clamp(26px, 5vw, 40px)", fontWeight: 900, color: C.navy, lineHeight: 1.2 }}>How ReadyVIN Works</h2>
+        </div>
+        <div className="step-row" style={{ display: "flex", flexDirection: "column", gap: 32 }}>
+          {steps.map((step, i) => (
+            <div key={i} style={{ display: "flex", gap: 24, alignItems: "flex-start" }}>
+              <div style={{ flexShrink: 0, display: "flex", flexDirection: "column", alignItems: "center" }}>
+                <div style={{ width: 56, height: 56, borderRadius: "50%", background: C.navy, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 26, boxShadow: "0 4px 16px rgba(13,45,107,0.25)" }}>{step.icon}</div>
+                {i < steps.length - 1 && <div style={{ width: 2, height: 40, background: "linear-gradient(#0d2d6b22, transparent)", marginTop: 8 }} />}
+              </div>
+              <div style={{ paddingTop: 10 }}>
+                <div style={{ display: "inline-block", background: "#e8f0fe", color: C.navy, fontSize: 11, fontWeight: 800, letterSpacing: 1.5, padding: "3px 10px", borderRadius: 32, marginBottom: 8 }}>STEP {step.num}</div>
+                <h3 style={{ fontSize: 20, fontWeight: 800, color: C.navy, marginBottom: 8 }}>{step.title}</h3>
+                <p style={{ fontSize: 15, color: C.textLight, lineHeight: 1.7 }}>{step.desc}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* ── Features grid ── */}
+      <div style={{ background: C.offWhite, padding: "72px 24px" }}>
+        <div style={{ maxWidth: 960, margin: "0 auto" }}>
+          <div style={{ textAlign: "center", marginBottom: 48 }}>
+            <p style={{ fontSize: 11, fontWeight: 800, letterSpacing: 3, color: C.gold, textTransform: "uppercase", marginBottom: 10 }}>Everything in one report</p>
+            <h2 style={{ fontSize: "clamp(26px, 5vw, 40px)", fontWeight: 900, color: C.navy, lineHeight: 1.2 }}>10 Essential Facts<br />About Your Car</h2>
+            <p style={{ color: C.textLight, fontSize: 16, marginTop: 14, maxWidth: 520, margin: "14px auto 0" }}>Everything a parts store associate needs to pull the right part for your vehicle — on one printable card.</p>
+          </div>
+          <div className="feat-grid" style={{ display: "grid", gridTemplateColumns: "1fr", gap: 14 }}>
+            {features.map((f, i) => (
+              <div key={i} className="feature-card" style={{ background: "#fff", borderRadius: 16, padding: "22px 22px", display: "flex", alignItems: "flex-start", gap: 16, boxShadow: "0 2px 10px rgba(0,0,0,0.06)", border: `1px solid ${C.border}` }}>
+                <div style={{ width: 50, height: 50, borderRadius: 14, background: "#e8f0fe", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 24, flexShrink: 0 }}>{f.icon}</div>
+                <div>
+                  <p style={{ fontWeight: 800, fontSize: 16, color: C.navy, marginBottom: 5 }}>{f.title}</p>
+                  <p style={{ fontSize: 14, color: C.textLight, lineHeight: 1.6 }}>{f.desc}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* ── Sample report preview ── */}
+      <div style={{ background: C.navy, padding: "72px 24px" }}>
+        <div style={{ maxWidth: 700, margin: "0 auto", textAlign: "center" }}>
+          <p style={{ fontSize: 11, fontWeight: 800, letterSpacing: 3, color: C.gold, textTransform: "uppercase", marginBottom: 10 }}>See It in Action</p>
+          <h2 style={{ fontSize: "clamp(24px, 5vw, 36px)", fontWeight: 900, color: "#fff", marginBottom: 16, lineHeight: 1.2 }}>Sample Vehicle Report</h2>
+          <p style={{ color: "rgba(255,255,255,0.6)", fontSize: 15, marginBottom: 36 }}>Here's what a typical ReadyVIN lookup looks like — clean, clear, and printable.</p>
+
+          {/* Mock report card */}
+          <div style={{ background: "#fff", borderRadius: 20, overflow: "hidden", textAlign: "left", boxShadow: "0 20px 60px rgba(0,0,0,0.4)" }}>
+            {/* Mock nav bar */}
+            <div style={{ background: C.navy, padding: "16px 20px" }}>
+              <p style={{ color: "rgba(255,255,255,0.5)", fontSize: 10, letterSpacing: 2, textTransform: "uppercase", marginBottom: 3 }}>Vehicle Report</p>
+              <p style={{ color: "#fff", fontWeight: 800, fontSize: 17 }}>2018 Toyota Camry LE</p>
+              <p style={{ color: "rgba(255,255,255,0.4)", fontSize: 11, fontFamily: "monospace", marginTop: 3, letterSpacing: 1 }}>VIN: 4T1B11HK0JU000001</p>
+            </div>
+            <div style={{ padding: "16px 16px", display: "flex", flexDirection: "column", gap: 10 }}>
+              {[
+                { icon: "⚙️", label: "Engine", val: "2.5L 4-Cylinder · 203 HP", bg: "#fef3c7" },
+                { icon: "⛽", label: "Fuel Type", val: "Gasoline", bg: "#dcfce7" },
+                { icon: "🛢️", label: "Oil Recommendation", val: "0W-20 Full Synthetic", bg: "#fff7ed" },
+                { icon: "🔋", label: "Battery", val: "Commonly Group 24F or Group 35", bg: "#ecfdf5" },
+                { icon: "🌧️", label: "Wiper Blades", val: "Ask the parts associate", bg: "#e0f2fe" },
+              ].map((row, i) => (
+                <div key={i} style={{ display: "flex", alignItems: "center", gap: 14, background: "#f8fafc", borderRadius: 12, padding: "13px 14px", border: "1px solid #eef" }}>
+                  <div style={{ width: 40, height: 40, borderRadius: 11, background: row.bg, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 20, flexShrink: 0 }}>{row.icon}</div>
+                  <div>
+                    <p style={{ fontSize: 10, fontWeight: 700, color: "#888", letterSpacing: 1.5, textTransform: "uppercase", marginBottom: 2 }}>{row.label}</p>
+                    <p style={{ fontSize: 14, fontWeight: 700, color: C.navy }}>{row.val}</p>
+                  </div>
+                </div>
+              ))}
+              <div style={{ background: "#fffbeb", borderRadius: 10, padding: "12px 14px", border: "1px solid #fde68a" }}>
+                <p style={{ fontSize: 11, color: "#92400e" }}>+ 5 more facts including headlights, air filter, drivetrain, body style, and assembly origin</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* ── Who it's for ── */}
+      <div className="lp-section" style={{ maxWidth: 960, margin: "0 auto", padding: "72px 24px" }}>
+        <div style={{ textAlign: "center", marginBottom: 48 }}>
+          <p style={{ fontSize: 11, fontWeight: 800, letterSpacing: 3, color: C.gold, textTransform: "uppercase", marginBottom: 10 }}>For everyone</p>
+          <h2 style={{ fontSize: "clamp(26px, 5vw, 40px)", fontWeight: 900, color: C.navy, lineHeight: 1.2 }}>You Don't Need to Know<br />Anything About Cars</h2>
+          <p style={{ color: C.textLight, fontSize: 16, marginTop: 14, maxWidth: 480, margin: "14px auto 0", lineHeight: 1.7 }}>ReadyVIN was built for everyday people who just want the right parts without the hassle.</p>
+        </div>
+        <div className="feat-grid" style={{ display: "grid", gridTemplateColumns: "1fr", gap: 14 }}>
+          {personas.map((p, i) => (
+            <div key={i} className="feature-card" style={{ background: "#fff", borderRadius: 16, padding: "24px 22px", boxShadow: "0 2px 10px rgba(0,0,0,0.06)", border: `1px solid ${C.border}` }}>
+              <div style={{ fontSize: 38, marginBottom: 12 }}>{p.icon}</div>
+              <p style={{ fontWeight: 800, fontSize: 17, color: C.navy, marginBottom: 8 }}>{p.title}</p>
+              <p style={{ fontSize: 14, color: C.textLight, lineHeight: 1.7 }}>{p.desc}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* ── Trust strip ── */}
+      <div style={{ background: "#f8fafc", borderTop: `1px solid ${C.border}`, borderBottom: `1px solid ${C.border}`, padding: "36px 24px" }}>
+        <div style={{ maxWidth: 840, margin: "0 auto", display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 32 }}>
+          {[
+            { icon: "🇺🇸", label: "Official U.S. Government Data", sub: "Powered by NHTSA vPIC database" },
+            { icon: "🔒", label: "No Account Required", sub: "No sign-up, no email, no password" },
+            { icon: "💸", label: "Completely Free", sub: "No hidden fees, no subscription" },
+            { icon: "📱", label: "Works on Any Device", sub: "Phone, tablet, or computer" },
+          ].map((t, i) => (
+            <div key={i} style={{ textAlign: "center", minWidth: 160, maxWidth: 200 }}>
+              <div style={{ fontSize: 32, marginBottom: 8 }}>{t.icon}</div>
+              <p style={{ fontWeight: 800, fontSize: 14, color: C.navy, marginBottom: 4 }}>{t.label}</p>
+              <p style={{ fontSize: 12, color: C.textLight }}>{t.sub}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* ── Final CTA ── */}
+      <div style={{ background: `linear-gradient(150deg, ${C.navy} 0%, #2563eb 100%)`, padding: "80px 24px", textAlign: "center" }}>
+        <div style={{ maxWidth: 560, margin: "0 auto" }}>
+          <div style={{ width: 70, height: 70, borderRadius: 20, background: C.gold, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 34, margin: "0 auto 24px", animation: "floatUp 3s ease-in-out infinite", boxShadow: "0 8px 28px rgba(232,160,32,0.4)" }}>🔍</div>
+          <h2 style={{ color: "#fff", fontSize: "clamp(28px, 6vw, 44px)", fontWeight: 900, lineHeight: 1.2, marginBottom: 16 }}>
+            Ready to Look Up<br />Your Car?
+          </h2>
+          <p style={{ color: "rgba(255,255,255,0.7)", fontSize: 17, lineHeight: 1.7, marginBottom: 36 }}>
+            It takes less than 30 seconds. Enter your VIN or photograph it with your camera — no account, no cost, no hassle.
+          </p>
+          <button className="tap lp-btn-primary" onClick={onStart} style={{ background: C.gold, color: "#000", border: "none", borderRadius: 14, padding: "18px 46px", fontSize: 19, fontWeight: 900, cursor: "pointer", boxShadow: "0 8px 28px rgba(232,160,32,0.4)", letterSpacing: 0.3, display: "inline-block" }}>
+            Get Started Free →
+          </button>
+          <p style={{ color: "rgba(255,255,255,0.35)", fontSize: 12, marginTop: 16 }}>No sign-up required</p>
+        </div>
+      </div>
+
+      {/* ── Footer ── */}
+      <footer style={{ background: "#0a1628", padding: "36px 24px", textAlign: "center" }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 10, marginBottom: 12 }}>
+          <div style={{ width: 30, height: 30, borderRadius: 8, background: C.navy, border: "1px solid #223", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 14 }}>🔍</div>
+          <span style={{ fontSize: 16, fontWeight: 900, color: "#fff", letterSpacing: 1.5 }}>READY<span style={{ color: C.gold }}>VIN</span></span>
+        </div>
+        <p style={{ color: "rgba(255,255,255,0.35)", fontSize: 13, lineHeight: 1.7, maxWidth: 420, margin: "0 auto 10px" }}>
+          Vehicle data provided by the National Highway Traffic Safety Administration (NHTSA). Maintenance recommendations are general guidelines — always verify with your owner's manual.
+        </p>
+        <p style={{ color: "rgba(255,255,255,0.2)", fontSize: 11 }}>© {new Date().getFullYear()} ReadyVIN · Free vehicle lookup tool</p>
+      </footer>
+    </div>
+  );
+}
+
 // ── Home Screen ──────────────────────────────────────────────────────────────
 
 function HomeScreen({ onSearch, onCamera, recentVins }) {
@@ -660,7 +930,7 @@ function HomeScreen({ onSearch, onCamera, recentVins }) {
 // ── App Root ─────────────────────────────────────────────────────────────────
 
 export default function App() {
-  const [screen, setScreen] = useState("home"); // home | camera | preview | loading | results | error
+  const [screen, setScreen] = useState("landing"); // landing | home | camera | preview | loading | results | error
   const [vin, setVin] = useState("");
   const [photoUrl, setPhotoUrl] = useState(null);
   const [vehicleData, setVehicleData] = useState(null);
@@ -700,6 +970,10 @@ export default function App() {
     }
   }, []); // eslint-disable-line
 
+  if (screen === "landing") {
+    return <LandingPage onStart={() => setScreen("home")} />;
+  }
+
   if (screen === "camera") {
     return (
       <CameraScreen
@@ -724,7 +998,7 @@ export default function App() {
   }
 
   if (screen === "results" && vehicleData) {
-    return <ResultsScreen vin={vin} data={vehicleData} onBack={() => setScreen("home")} />;
+    return <ResultsScreen vin={vin} data={vehicleData} onBack={() => setScreen("landing")} />;
   }
 
   if (screen === "error") {
@@ -733,7 +1007,7 @@ export default function App() {
         <div style={{ fontSize: 60 }}>⚠️</div>
         <h2 style={{ color: "#fff", fontSize: 22, fontWeight: 800 }}>VIN Not Found</h2>
         <p style={{ color: "rgba(255,255,255,0.65)", fontSize: 15, lineHeight: 1.75, maxWidth: 320 }}>{errorMsg}</p>
-        <button className="tap" onClick={() => setScreen("home")} style={{ background: C.gold, color: "#000", border: "none", borderRadius: 13, padding: "16px 36px", fontSize: 17, fontWeight: 800, cursor: "pointer" }}>← Try Again</button>
+        <button className="tap" onClick={() => setScreen("landing")} style={{ background: C.gold, color: "#000", border: "none", borderRadius: 13, padding: "16px 36px", fontSize: 17, fontWeight: 800, cursor: "pointer" }}>← Try Again</button>
       </div>
     );
   }
