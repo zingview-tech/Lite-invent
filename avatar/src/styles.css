@@ -60,15 +60,12 @@ body {
   gap: 14px;
 }
 .flag {
-  width: 72px;
+  display: block;
+  width: 120px;
   height: 72px;
   margin: 0 auto 4px;
-  border-radius: 50%;
-  background:
-    linear-gradient(to bottom right, transparent 49%, var(--gold) 50%, var(--gold) 52%, transparent 53%) top / 100% 50% no-repeat,
-    linear-gradient(to top right, transparent 49%, var(--gold) 50%, var(--gold) 52%, transparent 53%) bottom / 100% 50% no-repeat,
-    linear-gradient(160deg, var(--green), #0e6b38);
-  box-shadow: 0 0 0 3px var(--gold), 0 10px 40px rgba(242, 182, 50, 0.25);
+  border-radius: 8px;
+  box-shadow: 0 10px 40px rgba(252, 209, 22, 0.2), 0 0 0 1px rgba(255, 255, 255, 0.15);
 }
 h1 { margin: 0; font-size: 2.4rem; letter-spacing: -0.02em; }
 .tag { margin: 0; color: var(--muted); font-size: 1.05rem; }

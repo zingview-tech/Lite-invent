@@ -225,7 +225,7 @@ export default function App() {
       {!live && (
         <div className="lobby">
           <div className="lobby-card">
-            <div className="flag" aria-hidden="true" />
+            <GuyanaFlag />
             <h1>{config.name}</h1>
             <p className="tag">Your Guyanese AI companion. Ask her anything.</p>
 
@@ -304,6 +304,17 @@ export default function App() {
     </div>
   );
 }
+
+// The Golden Arrowhead: flag of Guyana (3:5).
+const GuyanaFlag = () => (
+  <svg className="flag" viewBox="0 0 1000 600" role="img" aria-label="Flag of Guyana">
+    <rect width="1000" height="600" fill="#009E49" />
+    <path d="M0 0 1000 300 0 600z" fill="#FFFFFF" />
+    <path d="M0 26 950 300 0 574z" fill="#FCD116" />
+    <path d="M0 0 500 300 0 600z" fill="#000000" />
+    <path d="M0 35 450 300 0 565z" fill="#CE1126" />
+  </svg>
+);
 
 const svg = { width: 24, height: 24, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round" };
 const MicIcon = () => (
