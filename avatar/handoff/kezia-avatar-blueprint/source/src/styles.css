@@ -1,0 +1,195 @@
+:root {
+  --bg: #0f0d0b;
+  --panel: rgba(20, 17, 14, 0.72);
+  --text: #f7f1ea;
+  --muted: #b9ada0;
+  --gold: #f2b632;
+  --green: #1f9d55;
+  --red: #e0443e;
+  --line: rgba(255, 255, 255, 0.12);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+
+html, body, #root { height: 100%; margin: 0; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overscroll-behavior: none;
+}
+
+.app {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: radial-gradient(120% 80% at 50% 0%, #2a1d12 0%, var(--bg) 60%);
+}
+
+.avatar {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 0.6s ease;
+}
+.avatar.on { opacity: 1; }
+
+@media (min-width: 900px) {
+  .avatar { object-fit: contain; }
+}
+
+/* Lobby */
+.lobby {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+.lobby-card {
+  width: 100%;
+  max-width: 400px;
+  text-align: center;
+  display: grid;
+  gap: 14px;
+}
+.flag {
+  display: block;
+  width: 120px;
+  height: 72px;
+  margin: 0 auto 4px;
+  border-radius: 8px;
+  box-shadow: 0 10px 40px rgba(252, 209, 22, 0.2), 0 0 0 1px rgba(255, 255, 255, 0.15);
+}
+h1 { margin: 0; font-size: 2.4rem; letter-spacing: -0.02em; }
+.tag { margin: 0; color: var(--muted); font-size: 1.05rem; }
+.hint { margin: 0; color: var(--muted); font-size: 0.85rem; }
+
+.field {
+  width: 100%;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+  font-size: 16px; /* prevents iOS zoom on focus */
+  outline: none;
+}
+.field:focus { border-color: var(--gold); }
+
+.primary {
+  padding: 16px 20px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--gold);
+  color: #1d1406;
+  font-size: 1.05rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.primary:disabled { opacity: 0.6; cursor: default; }
+
+.error {
+  margin: 0;
+  color: #ffb4ae;
+  font-size: 0.9rem;
+}
+.error.floating {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: calc(170px + env(safe-area-inset-bottom));
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--panel);
+  backdrop-filter: blur(10px);
+}
+
+/* Live call */
+.top {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: calc(14px + env(safe-area-inset-top)) 16px 14px;
+  background: linear-gradient(rgba(0, 0, 0, 0.55), transparent);
+}
+.name { font-weight: 700; font-size: 1.15rem; }
+.pill {
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  background: var(--panel);
+  backdrop-filter: blur(10px);
+}
+.pill.listening { color: #9ee6b8; }
+.pill.thinking { color: var(--gold); }
+.pill.speaking { color: var(--text); }
+
+.transcript {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  top: calc(64px + env(safe-area-inset-top));
+  bottom: calc(170px + env(safe-area-inset-bottom));
+  max-width: 560px;
+  margin: 0 auto;
+  overflow-y: auto;
+  padding: 14px;
+  border-radius: 18px;
+  background: var(--panel);
+  backdrop-filter: blur(14px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.transcript p {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 16px;
+  line-height: 1.4;
+  max-width: 85%;
+  overflow-wrap: anywhere;
+}
+.transcript .user { align-self: flex-end; background: rgba(242, 182, 50, 0.22); }
+.transcript .assistant { align-self: flex-start; background: rgba(255, 255, 255, 0.08); }
+
+.controls {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 24px 16px calc(18px + env(safe-area-inset-bottom));
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.7));
+  display: grid;
+  gap: 14px;
+  justify-items: center;
+}
+.type { width: 100%; max-width: 560px; }
+.type .field { background: var(--panel); backdrop-filter: blur(10px); }
+
+.buttons { display: flex; gap: 22px; }
+.round {
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  backdrop-filter: blur(10px);
+  color: var(--text);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.round.active { background: var(--text); color: var(--bg); }
+.round.end { background: var(--red); border-color: transparent; }
